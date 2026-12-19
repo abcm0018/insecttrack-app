@@ -1,3 +1,4 @@
+import { ColorsApp } from '@/constants/theme';
 import { styles } from '@/styles/appNotice';
 import { SymbolView } from 'expo-symbols';
 import { useCallback, useEffect, useRef } from 'react';
@@ -16,7 +17,7 @@ type AppNoticeProps = {
     visible: boolean;
     title: string;
     message: string;
-    variant?: 'warning' | 'error';
+    variant?: 'warning' | 'error' | 'info';
     onClose: () => void;
     primaryAction?: {
         label: string;
@@ -66,6 +67,7 @@ export function AppNotice({
 
 
     const isWarning = variant === 'warning';
+    const isInfo = variant === 'info';
 
     return (
         <Modal
@@ -97,20 +99,22 @@ export function AppNotice({
                         <View
                             style={[
                                 styles.iconCircle,
-                                isWarning
-                                    ? styles.warningCircle
-                                    : styles.errorCircle,
+                                isInfo
+                                    ? styles.infoCircle
+                                    : isWarning
+                                        ? styles.warningCircle
+                                        : styles.errorCircle,
                             ]}
                         >
                             <SymbolView
                                 name={{
-                                    ios: 'exclamationmark.triangle.fill',
-                                    android: 'warning',
-                                    web: 'warning',
+                                    ios: isInfo ? 'questionmark.circle' : 'exclamationmark.triangle.fill',
+                                    android: isInfo ? 'help_outline' : 'warning',
+                                    web: isInfo ? 'help_outline' : 'warning',
                                 }}
                                 size={30}
                                 tintColor={
-                                    isWarning ? '#805500' : '#B3261E'
+                                    isInfo ? ColorsApp.primary : isWarning ? '#805500' : '#B3261E'
                                 }
                                 accessible={false}
                             />

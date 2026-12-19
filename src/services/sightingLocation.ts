@@ -11,6 +11,23 @@ export const styles = StyleSheet.create({
         padding: 20,
         gap: 20,
     },
+    compactContent: {
+        paddingVertical: 8,
+        gap: 10,
+    },
+    selectionStatus: {
+        flexDirection: 'row',
+        alignItems: 'center',
+        justifyContent: 'center',
+        gap: 8,
+    },
+    hiddenStatus: {
+        opacity: 0,
+    },
+    selectionStatusText: {
+        flexShrink: 1,
+        color: ColorsApp.primary,
+    },
     header: {
         flexDirection: 'row',
         alignItems: 'center',
@@ -29,14 +46,15 @@ export const styles = StyleSheet.create({
         color: ColorsApp.text,
     },
     mapFrame: {
-        height: 360,
+        minHeight: 280,
+        flexBasis: 280,
+        flexGrow: 1,
         borderRadius: 16,
         overflow: 'hidden',
         backgroundColor: ColorsApp.background,
     },
     map: {
-        width: '100%',
-        height: '100%',
+        ...StyleSheet.absoluteFill,
     },
     notice: {
         padding: 16,

@@ -1,14 +1,17 @@
+import { AppNotice } from '@/components/AppNotice';
+import { LOCATION_PROBLEM_MESSAGES, LOCATION_PROBLEM_TITLES } from '@/constants/location';
 import { ColorsApp } from '@/constants/theme';
-import { useLocationRequest } from '@/hooks/useLocationRequest';
+import { openDeviceSettings } from '@/services/devicesSettings';
+import { obtainLocation } from '@/services/location';
 import { useSighting } from '@/hooks/useSighting';
 import { ROUTES } from '@/navigation/routes';
 import { styles } from '@/services/sightingLocation';
 
-import type { SightingLocation } from '@/types/location';
-import { router } from 'expo-router';
+import type { LocationResult, SightingLocation } from '@/types/location';
+import { router, useFocusEffect } from 'expo-router';
 import { SymbolView } from 'expo-symbols';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { ActivityIndicator, Pressable, ScrollView, Text, View } from 'react-native';
+import { ActivityIndicator, AppState, Platform, Pressable, ScrollView, Text, View } from 'react-native';
 import MapView, { Marker, PROVIDER_GOOGLE } from 'react-native-maps';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
@@ -42,13 +45,15 @@ export default function SightingLocationScreen() {
     const [isMapReady, setIsMapReady] = useState(false);
 
     const mapRef = useRef<MapView | null>(null);
-    const { isLoading: isLocating, requestLocation } = useLocationRequest();
+    const [isLocating, setIsLocating] = useState(false);
 
     const [referenceCoordinates, setReferenceCoordinates] =
         useState<Coordinates | null>(null);
 
-    const [locationMessage, setLocationMessage] =
-        useState<string | null>(null);
+    const [problem, setProblem] =
+        useState<Extract<LocationResult, { ok: false }> | null>(null);
+    const [noticeVisible, setNoticeVisible] = useState(false);
+    const [settingsOpenFailed, setSettingsOpenFailed] = useState(false);
 
     const [selectedCoordinates, setSelectedCoordinates] =
         useState<Coordinates | null>(() => {
@@ -82,18 +87,30 @@ export default function SightingLocationScreen() {
         isMapReady &&
         hasValidCoordinates(selectedCoordinates);
 
-    const mountedRef = useRef(false);
+    const screenFocused = useRef(false);
+    const focusGeneration = useRef(0);
+    const requestInProgress = useRef(false);
+    const openingSettings = useRef(false);
+    const waitingForSettings = useRef(false);
+    const leftForSettings = useRef(false);
+    const foregroundAction = useRef<(() => void) | null>(null);
     const initialLocationRequestedRef = useRef(false);
-    const userInteractedRef = useRef(false);
+    const userInteractedRef = useRef(selectedCoordinates !== null);
     const mapTouchPendingRef = useRef(false);
 
-    useEffect(() => {
-        mountedRef.current = true;
+    useFocusEffect(useCallback(() => {
+        screenFocused.current = true;
+        setNoticeVisible(false);
+        setIsLocating(requestInProgress.current);
 
         return () => {
-            mountedRef.current = false;
+            screenFocused.current = false;
+            focusGeneration.current += 1;
+            waitingForSettings.current = false;
+            leftForSettings.current = false;
+            foregroundAction.current = null;
         };
-    }, []);
+    }, []));
 
     function handleBack() {
         if (router.canGoBack()) {
@@ -105,66 +122,163 @@ export default function SightingLocationScreen() {
 
     const locateAndCenter = useCallback(
         async (automatic: boolean) => {
-            if (!isMapReady || !canUseMap) {
-                return;
-            }
-
-            // Consultar el GPS nunca autoriza una selección.
-            mapTouchPendingRef.current = false;
-            setLocationMessage(null);
-
-            const result = await requestLocation();
-
             if (
-                !mountedRef.current ||
-                result === null ||
-                mapRef.current === null
+                !isMapReady || !canUseMap || !screenFocused.current ||
+                requestInProgress.current || openingSettings.current
             ) {
                 return;
             }
 
-            if (!result.ok) {
-                setLocationMessage(
-                    result.reason === 'permission-denied'
-                        ? 'Sin permiso de ubicación. Selecciona el lugar en el mapa.'
-                        : result.reason === 'services-disabled'
-                            ? 'GPS desactivado. Selecciona el lugar en el mapa.'
-                            : 'No se pudo obtener el GPS. Selecciona el lugar en el mapa.'
-                );
+            // AppNotice ejecuta la acción después del cierre nativo en iOS.
+            if (AppState.currentState !== 'active') {
+                foregroundAction.current = () => { void locateAndCenter(automatic); };
                 return;
             }
 
-            const { latitude, longitude } = result.location.coords;
-            const coordinates = { latitude, longitude };
-
-            if (!hasValidCoordinates(coordinates)) {
-                setLocationMessage(
-                    'Ubicación GPS no válida. Selecciona el lugar en el mapa.'
-                );
-                return;
-            }
-
-            setReferenceCoordinates(coordinates);
-
-            // Si el usuario ya está explorando, no desplazar su vista
-            // cuando termine la consulta automática.
-            if (automatic && userInteractedRef.current) {
-                return;
-            }
-
+            requestInProgress.current = true;
+            const generation = focusGeneration.current;
+            waitingForSettings.current = false;
+            leftForSettings.current = false;
+            foregroundAction.current = null;
             mapTouchPendingRef.current = false;
+            setIsLocating(true);
+            setSettingsOpenFailed(false);
+            setNoticeVisible(false);
 
-            mapRef.current.animateToRegion(
-                {
-                    ...coordinates,
-                    latitudeDelta: 0.01,
-                    longitudeDelta: 0.01,
-                },
-                500
-            );
+            try {
+                // Referencia orientativa: no aplica los requisitos de una captura.
+                const result = await obtainLocation();
+                if (!screenFocused.current || generation !== focusGeneration.current) {
+                    return;
+                }
+
+                const applyResult = () => {
+                    if (!screenFocused.current || generation !== focusGeneration.current) {
+                        return;
+                    }
+                    if (!result.ok) {
+                        setProblem(result);
+                        setNoticeVisible(true);
+                        return;
+                    }
+
+                    const { latitude, longitude } = result.location.coords;
+                    const coordinates = { latitude, longitude };
+                    setProblem(null);
+                    setNoticeVisible(false);
+                    setReferenceCoordinates(coordinates);
+
+                    // Nunca selecciona un avistamiento ni desplaza una vista explorada.
+                    if (automatic && userInteractedRef.current) {
+                        return;
+                    }
+                    mapTouchPendingRef.current = false;
+                    mapRef.current?.animateToRegion({
+                        ...coordinates,
+                        latitudeDelta: 0.01,
+                        longitudeDelta: 0.01,
+                    }, 500);
+                };
+
+                if (AppState.currentState === 'active') {
+                    applyResult();
+                } else {
+                    foregroundAction.current = applyResult;
+                }
+            } finally {
+                requestInProgress.current = false;
+                if (screenFocused.current) {
+                    setIsLocating(false);
+                }
+            }
         },
-        [canUseMap, isMapReady, requestLocation]
+        [canUseMap, isMapReady]
     );
+
+    const checkSettingsReturn = useCallback(() => {
+        if (
+            !screenFocused.current || AppState.currentState !== 'active' ||
+            !waitingForSettings.current || !leftForSettings.current ||
+            openingSettings.current || requestInProgress.current
+        ) {
+            return;
+        }
+        waitingForSettings.current = false;
+        leftForSettings.current = false;
+        void locateAndCenter(true);
+    }, [locateAndCenter]);
+
+    useEffect(() => {
+        const subscription = AppState.addEventListener('change', (nextState) => {
+            if (!screenFocused.current) {
+                return;
+            }
+            if (nextState !== 'active') {
+                if (waitingForSettings.current) {
+                    leftForSettings.current = true;
+                }
+                return;
+            }
+            const action = foregroundAction.current;
+            foregroundAction.current = null;
+            action?.();
+            checkSettingsReturn();
+        });
+        return () => subscription.remove();
+    }, [checkSettingsReturn]);
+
+    async function handleOpenSettings() {
+        if (!screenFocused.current || openingSettings.current || requestInProgress.current) {
+            return;
+        }
+        if (AppState.currentState !== 'active') {
+            foregroundAction.current = () => { void handleOpenSettings(); };
+            return;
+        }
+        const generation = focusGeneration.current;
+        openingSettings.current = true;
+        waitingForSettings.current = true;
+        leftForSettings.current = false;
+        setSettingsOpenFailed(false);
+        try {
+            const opened = await openDeviceSettings(
+                problem?.reason === 'services-disabled' ? 'location' : 'application'
+            );
+            if (!screenFocused.current || generation !== focusGeneration.current) {
+                return;
+            }
+            if (!opened) {
+                waitingForSettings.current = false;
+                leftForSettings.current = false;
+                setSettingsOpenFailed(true);
+                setNoticeVisible(true);
+            }
+        } finally {
+            openingSettings.current = false;
+            if (generation === focusGeneration.current) {
+                checkSettingsReturn();
+            }
+        }
+    }
+
+    const permissionBlocked = problem?.reason === 'permission-denied' &&
+        problem.canAskAgain === false;
+    const needsSettings = problem?.reason === 'services-disabled' || permissionBlocked;
+    const manualInstructions = problem?.reason === 'services-disabled'
+        ? Platform.OS === 'ios'
+            ? 'Abre Ajustes > Privacidad y seguridad > Localización y activa la localización. Después vuelve a la aplicación.'
+            : 'Abre los ajustes del dispositivo, busca Ubicación y actívala. Después vuelve a la aplicación.'
+        : 'Abre los ajustes de esta aplicación y permite el acceso a la ubicación mientras la utilizas. Después vuelve a la aplicación.';
+    const noticeMessage = settingsOpenFailed
+        ? `No hemos podido abrir los ajustes. ${manualInstructions}`
+        : problem?.reason === 'services-disabled'
+            ? 'La ubicación del dispositivo está desactivada. Actívala para centrar el mapa en tu posición actual y facilitar la selección del lugar del avistamiento.' +
+                (Platform.OS === 'ios' ? ` ${manualInstructions} El botón abre los ajustes de esta aplicación.` : '')
+            : permissionBlocked
+                ? 'El permiso está bloqueado. Habilita el acceso a la ubicación en los ajustes de la aplicación. También puedes seleccionar el lugar manualmente.'
+                : problem
+                    ? `${LOCATION_PROBLEM_MESSAGES[problem.reason]} Puedes seleccionar el lugar manualmente en el mapa.`
+                    : '';
 
     useEffect(() => {
         if (
@@ -234,7 +348,7 @@ export default function SightingLocationScreen() {
         <SafeAreaView style={styles.safeArea}>
             <ScrollView
                 style={styles.scroll}
-                contentContainerStyle={styles.content}
+                contentContainerStyle={[styles.content, styles.compactContent]}
             >
                 <View style={styles.header}>
                     <Pressable
@@ -271,18 +385,8 @@ export default function SightingLocationScreen() {
                 ) : (
                     <>
                         <Text style={styles.message}>
-                            Toca en el mapa el lugar donde viste la avispa.
-                            Puedes cambiarlo cuando quieras.
+                            Toca el mapa para señalar el lugar del avistamiento con la mayor precisión posible.
                         </Text>
-
-                        {locationMessage !== null && (
-                            <Text
-                                style={styles.message}
-                                accessibilityLiveRegion="polite"
-                            >
-                                {locationMessage}
-                            </Text>
-                        )}
 
                         <View style={styles.mapFrame}>
                             <MapView
@@ -397,16 +501,37 @@ export default function SightingLocationScreen() {
                             </View>
                         </View>
 
-                        <Text
-                            style={styles.message}
-                            accessibilityLiveRegion="polite"
+                        {/* Conserva la altura del estado sin mostrarlo ni anunciarlo hasta seleccionar. */}
+                        <View
+                            style={[
+                                styles.selectionStatus,
+                                selectedCoordinates === null && styles.hiddenStatus,
+                            ]}
+                            accessibilityElementsHidden={selectedCoordinates === null}
+                            importantForAccessibility={
+                                selectedCoordinates === null ? 'no-hide-descendants' : 'auto'
+                            }
+                            pointerEvents="none"
                         >
-                            {!isMapReady
-                                ? 'Preparando el mapa…'
-                                : selectedCoordinates === null
-                                    ? 'Toca el mapa para seleccionar el lugar.'
-                                    : 'Punto del avistamiento seleccionado '}
-                        </Text>
+                            <SymbolView
+                                name={{
+                                    ios: 'checkmark.circle',
+                                    android: 'check_circle',
+                                    web: 'check_circle',
+                                }}
+                                size={20}
+                                tintColor={ColorsApp.primary}
+                                accessible={false}
+                            />
+                            <Text
+                                style={[styles.message, styles.selectionStatusText]}
+                                accessibilityLiveRegion={
+                                    selectedCoordinates === null ? 'none' : 'polite'
+                                }
+                            >
+                                Ubicación seleccionada
+                            </Text>
+                        </View>
                     </>
                 )}
             </ScrollView>
@@ -429,6 +554,30 @@ export default function SightingLocationScreen() {
                     </Pressable>
                 </View>
             )}
+            <AppNotice
+                visible={noticeVisible && problem !== null}
+                title={settingsOpenFailed
+                    ? 'Abre los ajustes manualmente'
+                    : problem ? LOCATION_PROBLEM_TITLES[problem.reason] : ''}
+                message={noticeMessage}
+                variant={problem?.reason === 'invalid-coordinates' ||
+                    problem?.reason === 'unavailable' ? 'error' : 'warning'}
+                onClose={() => setNoticeVisible(false)}
+                primaryAction={settingsOpenFailed ? undefined : {
+                    label: needsSettings
+                        ? problem?.reason === 'services-disabled' && Platform.OS === 'android'
+                            ? 'Abrir ajustes de ubicación'
+                            : 'Abrir ajustes de la app'
+                        : problem?.reason === 'permission-denied' ? 'Solicitar permiso' : 'Reintentar',
+                    onPress: () => {
+                        if (needsSettings) {
+                            void handleOpenSettings();
+                        } else {
+                            void locateAndCenter(true);
+                        }
+                    },
+                }}
+            />
         </SafeAreaView>
     );
 }

@@ -43,6 +43,7 @@ export async function capturePhoto(): Promise<CameraResult> {
         }
 
         const result = await ImagePicker.launchCameraAsync({
+            cameraType: ImagePicker.CameraType.back,
             mediaTypes: ['images'],
             allowsEditing: false,
             quality: 1,

@@ -9,10 +9,12 @@ import { Image } from 'expo-image';
 import { router, useFocusEffect } from 'expo-router';
 import { SymbolView } from 'expo-symbols';
 import { useCallback, useRef, useState } from 'react';
-import { ActivityIndicator, Alert, AppState, Pressable, ScrollView, Text, View } from 'react-native';
+import { ActivityIndicator, Alert, AppState, Pressable, ScrollView, Text, useWindowDimensions, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 export const PhotoReviewScreen = () => {
+    const { fontScale } = useWindowDimensions();
+    const buttonSize = { height: Math.max(60, Math.ceil(60 * fontScale)) };
     const { draft, saveDraft, clearDraft } = useSighting();
     const [hasImageError, setHasImageError] = useState(false);
     const [isRetaking, setIsRetaking] = useState(false);
@@ -286,24 +288,6 @@ export const PhotoReviewScreen = () => {
                                     setHasImageError(true);
                                 }}
                             />
-                            <Pressable
-                                style={styles.discardButton}
-                                accessibilityRole="button"
-                                accessibilityLabel="Descartar avistamiento"
-                                disabled={isRetaking}
-                                onPress={handleDiscard}
-                            >
-                                <SymbolView
-                                    name={{
-                                        ios: 'trash',
-                                        android: 'delete',
-                                        web: 'delete',
-                                    }}
-                                    size={26}
-                                    tintColor="#C62828"
-                                    accessible={false}
-                                />
-                            </Pressable>
                         </View>
                             {hasImageError && (
                                 <Text style={styles.message} accessibilityRole='alert'>
@@ -317,32 +301,7 @@ export const PhotoReviewScreen = () => {
 )}
                             <View style={styles.actions}>
                                 <Pressable
-                                    style={[
-                                        styles.acceptButton,
-                                        !canAccept && styles.disabledButton,
-                                    ]}
-                                    accessibilityRole="button"
-                                    disabled={!canAccept}
-                                    accessibilityState={{ disabled: !canAccept }}
-                                    onPress={handleAccept}
-                                >
-                                    <SymbolView
-                                        name={{
-                                            ios: 'checkmark',
-                                            android: 'check',
-                                            web: 'check',
-                                        }}
-                                        size={26}
-                                        tintColor={ColorsApp.white}
-                                        accessible={false}
-                                    />
-
-                                    <Text style={styles.acceptButtonText}>
-                                        Aceptar fotografía
-                                    </Text>
-                                </Pressable>
-                                <Pressable
-                                    style={styles.repeatButton}
+                                    style={[styles.repeatButton, buttonSize]}
                                     accessibilityRole="button"
                                     disabled={isRetaking}
                                     accessibilityState={{
@@ -377,6 +336,59 @@ export const PhotoReviewScreen = () => {
                                         }
                                     </Text>
                                 </Pressable>
+                                <View style={styles.decisionActions}>
+                                    <Pressable
+                                        style={[
+                                            styles.discardButton,
+                                            buttonSize,
+                                            isRetaking && styles.disabledButton,
+                                        ]}
+                                        accessibilityRole="button"
+                                        accessibilityLabel="Descartar avistamiento"
+                                        accessibilityHint="Pide confirmación para descartar la fotografía y la ubicación"
+                                        disabled={isRetaking}
+                                        accessibilityState={{ disabled: isRetaking }}
+                                        onPress={handleDiscard}
+                                    >
+                                        <SymbolView
+                                            name={{
+                                                ios: 'xmark',
+                                                android: 'close',
+                                                web: 'close',
+                                            }}
+                                            size={26}
+                                            tintColor={ColorsApp.danger}
+                                            accessible={false}
+                                        />
+                                        <Text style={styles.discardButtonText}>Descartar</Text>
+                                    </Pressable>
+                                    <Pressable
+                                        style={[
+                                            styles.acceptButton,
+                                            buttonSize,
+                                            !canAccept && styles.disabledButton,
+                                        ]}
+                                        accessibilityRole="button"
+                                        disabled={!canAccept}
+                                        accessibilityState={{ disabled: !canAccept }}
+                                        onPress={handleAccept}
+                                    >
+                                        <SymbolView
+                                            name={{
+                                                ios: 'checkmark',
+                                                android: 'check',
+                                                web: 'check',
+                                            }}
+                                            size={26}
+                                            tintColor={ColorsApp.white}
+                                            accessible={false}
+                                        />
+
+                                        <Text style={styles.acceptButtonText}>
+                                            Aceptar
+                                        </Text>
+                                    </Pressable>
+                                </View>
                         </View>
                     </>
                 )}

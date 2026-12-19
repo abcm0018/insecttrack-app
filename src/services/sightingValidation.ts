@@ -49,7 +49,11 @@ function validOffset(value: number | null): boolean {
 }
 
 function validDeclaredTime(time: SightingTime): boolean {
-    if (time.status === 'pending' || time.status === 'unknown') {
+    if (time.status === 'pending') {
+        return false;
+    }
+
+    if (time.status === 'unknown') {
         return true;
     }
 
@@ -198,6 +202,12 @@ export function validateSightingDraft(
     if (location.source !== 'manual') {
         return fail(
             'Indica en el mapa el lugar del avistamiento de esta fotografía.'
+        );
+    }
+
+    if (draft.sightingTime.status === 'pending') {
+        return fail(
+            'Indica la fecha del avistamiento o selecciona “No recuerdo la fecha” antes de enviar.'
         );
     }
 

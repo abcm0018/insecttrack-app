@@ -1,4 +1,5 @@
 import { AppNotice } from '@/components/AppNotice';
+import { HelpButton } from '@/components/HelpButton';
 import { ColorsApp } from '@/constants/theme';
 import { useReportSighting } from '@/hooks/useReportSighting';
 import { ROUTES } from '@/navigation/routes';
@@ -99,111 +100,129 @@ export default function PhotoSourceScreen() {
                 </View>
 
                 <View style={styles.options}>
-                    <Pressable
-                        style={({ pressed }) => [
-                            styles.option,
-                            pressed && styles.pressed,
-                            isBusy && styles.disabled,
-                        ]}
-                        accessibilityRole="button"
-                        accessibilityLabel="Hacer fotografía"
-                        accessibilityHint="Obtiene tu ubicación y abre la cámara"
-                        disabled={isBusy}
-                        accessibilityState={{
-                            disabled: isBusy,
-                            busy: isLoading || isCameraActive,
-                        }}
-                        onPress={handleCameraPress}
-                    >
-                        <View style={styles.optionContent}>
-                            <View style={styles.optionIcon}>
+                    <View>
+                        <Pressable
+                            style={({ pressed }) => [
+                                styles.option,
+                                pressed && styles.pressed,
+                                isBusy && styles.disabled,
+                            ]}
+                            accessibilityRole="button"
+                            accessibilityLabel="Hacer fotografía"
+                            accessibilityHint="Obtiene tu ubicación y abre la cámara"
+                            disabled={isBusy}
+                            accessibilityState={{
+                                disabled: isBusy,
+                                busy: isLoading || isCameraActive,
+                            }}
+                            onPress={handleCameraPress}
+                        >
+                            <View style={styles.optionContent}>
+                                <View style={styles.optionIcon}>
+                                    <SymbolView
+                                        name={{
+                                            ios: 'camera.fill',
+                                            android: 'photo_camera',
+                                            web: 'photo_camera',
+                                        }}
+                                        size={44}
+                                        tintColor={ColorsApp.primary}
+                                        accessible={false}
+                                    />
+                                </View>
+
+                                <Text style={styles.optionTitle}>
+                                    Hacer fotografía
+                                </Text>
+
+                                <Text style={styles.optionDescription}>
+                                    Utiliza la cámara de tu móvil
+                                </Text>
+                            </View>
+
+                            <View style={styles.chevron}>
                                 <SymbolView
                                     name={{
-                                        ios: 'camera.fill',
-                                        android: 'photo_camera',
-                                        web: 'photo_camera',
+                                        ios: 'chevron.right',
+                                        android: 'chevron_right',
+                                        web: 'chevron_right',
                                     }}
-                                    size={44}
-                                    tintColor={ColorsApp.primary}
+                                    size={26}
+                                    tintColor={ColorsApp.text}
                                     accessible={false}
                                 />
                             </View>
-
-                            <Text style={styles.optionTitle}>
-                                Hacer fotografía
-                            </Text>
-
-                            <Text style={styles.optionDescription}>
-                                Utiliza la cámara de tu móvil
-                            </Text>
-                        </View>
-
-                        <View style={styles.chevron}>
-                            <SymbolView
-                                name={{
-                                    ios: 'chevron.right',
-                                    android: 'chevron_right',
-                                    web: 'chevron_right',
-                                }}
-                                size={26}
-                                tintColor={ColorsApp.text}
-                                accessible={false}
+                        </Pressable>
+                        <View style={styles.helpButton}>
+                            <HelpButton
+                                title="Hacer fotografía"
+                                message="Activa la ubicación y permite el acceso a la cámara para registrar correctamente el lugar, la fecha y la hora del avistamiento."
+                                disabled={isBusy}
                             />
                         </View>
-                    </Pressable>
+                    </View>
 
-                    <Pressable
-                        style={({ pressed }) => [
-                            styles.option,
-                            pressed && styles.pressed,
-                            isBusy && styles.disabled,
-                        ]}
-                        accessibilityRole="button"
-                        accessibilityLabel="Elegir de la galería"
-                        accessibilityHint="Abre el selector para elegir una fotografía guardada"
-                        disabled={isBusy}
-                        accessibilityState={{
-                            disabled: isBusy,
-                            busy: isGalleryActive,
-                        }}
-                        onPress={handleGalleryPress}
-                    >
-                        <View style={styles.optionContent}>
-                            <View style={styles.optionIcon}>
+                    <View>
+                        <Pressable
+                            style={({ pressed }) => [
+                                styles.option,
+                                pressed && styles.pressed,
+                                isBusy && styles.disabled,
+                            ]}
+                            accessibilityRole="button"
+                            accessibilityLabel="Elegir fotografía"
+                            accessibilityHint="Abre el selector para elegir una fotografía guardada"
+                            disabled={isBusy}
+                            accessibilityState={{
+                                disabled: isBusy,
+                                busy: isGalleryActive,
+                            }}
+                            onPress={handleGalleryPress}
+                        >
+                            <View style={styles.optionContent}>
+                                <View style={styles.optionIcon}>
+                                    <SymbolView
+                                        name={{
+                                            ios: 'photo',
+                                            android: 'image',
+                                            web: 'image',
+                                        }}
+                                        size={44}
+                                        tintColor={ColorsApp.primary}
+                                        accessible={false}
+                                    />
+                                </View>
+
+                                <Text style={styles.optionTitle}>
+                                    Elegir fotografía
+                                </Text>
+
+                                <Text style={styles.optionDescription}>
+                                    Selecciona una fotografía guardada
+                                </Text>
+                            </View>
+
+                            <View style={styles.chevron}>
                                 <SymbolView
                                     name={{
-                                        ios: 'photo',
-                                        android: 'image',
-                                        web: 'image',
+                                        ios: 'chevron.right',
+                                        android: 'chevron_right',
+                                        web: 'chevron_right',
                                     }}
-                                    size={44}
-                                    tintColor={ColorsApp.primary}
+                                    size={26}
+                                    tintColor={ColorsApp.text}
                                     accessible={false}
                                 />
                             </View>
-
-                            <Text style={styles.optionTitle}>
-                                Elegir de la galería
-                            </Text>
-
-                            <Text style={styles.optionDescription}>
-                                Selecciona una fotografía guardada
-                            </Text>
-                        </View>
-
-                        <View style={styles.chevron}>
-                            <SymbolView
-                                name={{
-                                    ios: 'chevron.right',
-                                    android: 'chevron_right',
-                                    web: 'chevron_right',
-                                }}
-                                size={26}
-                                tintColor={ColorsApp.text}
-                                accessible={false}
+                        </Pressable>
+                        <View style={styles.helpButton}>
+                            <HelpButton
+                                title="Elegir fotografía"
+                                message="Selecciona una fotografía e indica el lugar donde fue realizada. Si la imagen no contiene información sobre la fecha y la hora, introdúcelas si las recuerdas. Asegúrate de que los datos corresponden al avistamiento real."
+                                disabled={isBusy}
                             />
                         </View>
-                    </Pressable>
+                    </View>
                 </View>
 
                 {isBusy && (

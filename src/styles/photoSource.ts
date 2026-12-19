@@ -45,6 +45,11 @@ export const styles = StyleSheet.create({
     options: {
         gap: 20,
     },
+    helpButton: {
+        position: 'absolute',
+        top: 12,
+        right: 12,
+    },
     option: {
         flexDirection: 'row',
         alignItems: 'center',
