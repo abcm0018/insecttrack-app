@@ -1,5 +1,3 @@
-import type { ComponentType } from 'react';
-
 export type SightingTimePickerProps = {
     initialTime: string | null;
     disabled: boolean;
@@ -7,7 +5,6 @@ export type SightingTimePickerProps = {
     onRemove: () => void;
 };
 
-// Android utiliza SightingTimePicker.android.tsx.
-// La implementación para las otras plataformas queda pendiente.
-export const SightingTimePicker: ComponentType<SightingTimePickerProps> =
-    () => null;
+// Conserva la implementación que utilizaba el formulario nativo.
+// Metro selecciona el archivo .web.tsx en el navegador.
+export { SightingTimePicker } from './SightingTimePicker.android';

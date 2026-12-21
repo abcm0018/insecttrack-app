@@ -23,7 +23,7 @@ function load(relativePath, imports = {}) {
     return module.exports;
 }
 
-const location = load('src/services/location.ts', { 'expo-location': {} });
+const location = load('src/services/photoLocationValidation.ts');
 const validation = load('src/services/sightingValidation.ts', { './location': location });
 const { validateSightingDraft } = validation;
 const date = {

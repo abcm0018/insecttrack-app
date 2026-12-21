@@ -1,3 +1,4 @@
+import { canOpenNativeSettings, locationPermissionMessage, permissionActionLabel } from '@/services/permissionRecovery';
 import { router, useFocusEffect, useLocalSearchParams } from "expo-router";
 
 import { AppNotice } from "@/components/AppNotice";
@@ -75,11 +76,11 @@ export default function LocationScreen() {
         problem?.reason === 'permission-denied' &&
         problem.canAskAgain === false;
 
-    const settingsActionLabel =
+    const settingsActionLabel = permissionActionLabel(
     problem?.reason === 'services-disabled' &&
     Platform.OS === 'android'
         ? 'Abrir ajustes de ubicación'
-        : 'Abrir ajustes de la app';
+        : 'Abrir ajustes de la app');
 
     const manualInstructions =
         problem?.reason === 'services-disabled'
@@ -88,7 +89,7 @@ export default function LocationScreen() {
                 : 'Abre los ajustes del dispositivo, busca Ubicación y actívala. Después vuelve a la aplicación.'
             : 'Abre los ajustes de esta aplicación y permite el acceso a la ubicación mientras la utilizas. Después vuelve a la aplicación.';
 
-    const noticeMessage = settingsOpenFailed
+    const noticeMessage = locationPermissionMessage(problem?.reason, settingsOpenFailed
         ? `No hemos podido abrir los ajustes. ${manualInstructions}`
         : problem?.reason === 'services-disabled'
             ? Platform.OS === 'ios'
@@ -98,7 +99,7 @@ export default function LocationScreen() {
                 ? 'El permiso está bloqueado. Habilita el acceso a la ubicación en los ajustes de la aplicación.'
                 : problem
                     ? LOCATION_PROBLEM_MESSAGES[problem.reason]
-                    : '';
+                    : '');
 
     useFocusEffect(
         useCallback(()=>{
@@ -118,6 +119,10 @@ export default function LocationScreen() {
     }
 
     async function handleOpenSettings() {
+        if (!canOpenNativeSettings) {
+            void handleRetry();
+            return;
+        }
         if (isBusy || openingSettings.current) {
             return;
         }

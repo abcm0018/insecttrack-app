@@ -1,6 +1,6 @@
 import { AppNotice } from '@/components/AppNotice';
-import { SightingDatePicker } from '@/components/SightingDatePicker.android';
-import { SightingTimePicker } from '@/components/SightingTimePicker.android';
+import { SightingDatePicker } from '@/components/SightingDatePicker';
+import { SightingTimePicker } from '@/components/SightingTimePicker';
 import { ColorsApp } from '@/constants/theme';
 import { useSighting } from '@/hooks/useSighting';
 import { useSubmitSighting } from '@/hooks/useSubmitSighting';

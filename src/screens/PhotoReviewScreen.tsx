@@ -1,3 +1,5 @@
+import { AppAlert } from '@/services/appAlert';
+import { locationPermissionMessage } from '@/services/permissionRecovery';
 import { ColorsApp } from '@/constants/theme';
 import { useSighting } from '@/hooks/useSighting';
 import { ROUTES } from '@/navigation/routes';
@@ -9,7 +11,7 @@ import { Image } from 'expo-image';
 import { router, useFocusEffect } from 'expo-router';
 import { SymbolView } from 'expo-symbols';
 import { useCallback, useRef, useState } from 'react';
-import { ActivityIndicator, Alert, AppState, Pressable, ScrollView, Text, useWindowDimensions, View } from 'react-native';
+import { ActivityIndicator, AppState, Pressable, ScrollView, Text, useWindowDimensions, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 export const PhotoReviewScreen = () => {
@@ -143,9 +145,9 @@ export const PhotoReviewScreen = () => {
                                 ? 'No hemos obtenido una ubicación reciente y suficientemente precisa. Vuelve a intentarlo en un lugar con mejor recepción.'
                                 : 'No hemos podido obtener tu ubicación. Vuelve a intentarlo.';
 
-                Alert.alert(
+                AppAlert.alert(
                     'No se pudo repetir la fotografía',
-                    message +
+                    locationPermissionMessage(locationResult.reason, message) +
                         ' Conservamos la fotografía y los datos anteriores.'
                 );
 
@@ -163,7 +165,7 @@ export const PhotoReviewScreen = () => {
                         captureLocation,
                         Date.parse(result.captureReturnedAt)
                     )) {
-                        Alert.alert(
+                        AppAlert.alert(
                             'La ubicación ya no es válida',
                             'No hemos sustituido la fotografía anterior. Repite la captura para obtener una ubicación reciente.'
                         );
@@ -217,7 +219,7 @@ export const PhotoReviewScreen = () => {
     }
 
     function handleDiscard() {
-        Alert.alert(
+        AppAlert.alert(
             'Descartar avistamiento',
             'Se descartarán la fotografía y la ubicación de este borrador.',
             [
