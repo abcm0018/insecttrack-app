@@ -2,7 +2,7 @@ import { AppAlertHost } from '@/components/AppAlertHost';
 import { CameraCaptureHost } from '@/components/CameraCaptureHost';
 import { DarkTheme, DefaultTheme, Stack, ThemeProvider } from 'expo-router';
 import * as SplashScreen from 'expo-splash-screen';
-import { useColorScheme } from 'react-native';
+import { useColorScheme, View } from 'react-native';
 
 import { AnimatedSplashOverlay } from '@/components/animated-icon';
 import { SightingProvider } from '@/context/SightingContext';
@@ -14,10 +14,12 @@ export default function TabLayout() {
   return (
     <ThemeProvider value={colorScheme === 'dark' ? DarkTheme : DefaultTheme}>
       <AnimatedSplashOverlay />
-      <CameraCaptureHost />
       <AppAlertHost />
       <SightingProvider>
-          <Stack screenOptions={{ headerShown: false }} />
+          <View style={{ flex: 1 }}>
+            <Stack screenOptions={{ headerShown: false }} />
+            <CameraCaptureHost />
+          </View>
       </SightingProvider>
     </ThemeProvider>
   );

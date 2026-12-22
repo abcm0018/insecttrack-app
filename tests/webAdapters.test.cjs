@@ -117,27 +117,6 @@ test('GPS denied, unavailable and insecure contexts resolve with recoverable fai
     assert.equal((await api.obtainLocation()).reason, 'unavailable');
 });
 
-test('camera waits for explicit gesture; cancellation frees the pending request', async () => {
-    let launches = 0;
-    const camera = load('src/services/camera.web.ts', {
-        'expo-image-picker': { CameraType: { back: 'back' }, launchCameraAsync() {
-            launches++; return Promise.resolve({ canceled: true });
-        } },
-        './readPhotoCaptureTime.web': reader,
-    }, { document: {}, URL });
-    const pending = camera.capturePhoto();
-    assert.equal(launches, 0);
-    assert.equal((await camera.capturePhoto()).status, 'error');
-    const result = camera.captureFromUserGesture();
-    assert.equal(launches, 1); // La llamada sucede sin ningún await previo.
-    camera.getCameraRequest().finish(await result);
-    assert.equal((await pending).status, 'cancelled');
-    assert.equal(camera.getCameraRequest(), null);
-    const next = camera.capturePhoto();
-    camera.getCameraRequest().finish({ status: 'cancelled' });
-    assert.equal((await next).status, 'cancelled');
-});
-
 test('gallery reads the original file and does not use file modification time', async () => {
     const file = jpeg(); file.lastModified = 0;
     let launched = false;
@@ -295,4 +274,201 @@ test('saved selection and manual exploration are never overwritten by automatic 
     assert.equal(explored.centers.length, 0);
     assert.equal(explored.selected.length, 0);
     explored.cleanup();
+});
+
+
+function cameraAdapter({ getUserMedia, launchCameraAsync = async () => ({ canceled: true }), activation, secure = true, url = URL } = {}) {
+    const events = new Map();
+    const camera = load('src/services/camera.web.ts', {
+        'expo-image-picker': { CameraType: { back: 'back' }, launchCameraAsync },
+        './readPhotoCaptureTime.web': reader,
+    }, {
+        document: {}, isSecureContext: secure, URL: url,
+        navigator: { mediaDevices: { getUserMedia }, userActivation: activation },
+        window: {
+            addEventListener(name, callback) { events.set(name, callback); },
+            removeEventListener(name) { events.delete(name); },
+        },
+    });
+    return { camera, events };
+}
+function cameraStream(log = []) {
+    return { getTracks: () => [
+        { stop() { log.push('stop-front'); } },
+        { stop() { log.push('stop-back'); } },
+    ] };
+}
+const tick = () => new Promise(setImmediate);
+
+test('camera checks real permission without audio and releases every track before a direct picker launch', async () => {
+    const log = [];
+    const { camera } = cameraAdapter({ activation: { isActive: true },
+        getUserMedia: async constraints => {
+            log.push('permission');
+            assert.deepEqual(plain(constraints), { audio: false, video: { facingMode: { ideal: 'environment' } } });
+            return cameraStream(log);
+        },
+        launchCameraAsync: async options => {
+            log.push('picker');
+            assert.deepEqual(plain(options), { cameraType: 'back', mediaTypes: ['images'], allowsEditing: false, quality: 1 });
+            return { canceled: true };
+        },
+    });
+    const result = await camera.capturePhoto();
+    assert.equal(result.status, 'cancelled');
+    assert.deepEqual(log, ['permission', 'stop-front', 'stop-back', 'picker']);
+    assert.equal(camera.getCameraRequest(), null);
+});
+
+test('camera waits for a new gesture when activation is absent or expired, without re-requesting permission', async () => {
+    for (const activation of [undefined, { isActive: false }]) {
+        let permissions = 0, launches = 0;
+        const { camera } = cameraAdapter({ activation,
+            getUserMedia: async () => { permissions++; return cameraStream(); },
+            launchCameraAsync: async () => { launches++; return { canceled: true }; },
+        });
+        const pending = camera.capturePhoto();
+        assert.equal(camera.getCameraRequest().phase, 'permission');
+        camera.getCameraRequest().open(); // No se puede saltar la comprobación.
+        assert.equal(launches, 0);
+        assert.equal((await camera.capturePhoto()).status, 'error');
+        await tick();
+        const request = camera.getCameraRequest();
+        assert.equal(request.phase, 'ready');
+        request.open(); request.open();
+        assert.equal(launches, 1); // La llamada sucede dentro de la pulsación, sin await previo.
+        assert.equal(camera.getCameraRequest().phase, 'opening');
+        assert.equal((await pending).status, 'cancelled');
+        assert.equal(permissions, 1);
+    }
+});
+
+test('camera denial and unavailable hardware return existing recovery results without launching the picker', async () => {
+    for (const [name, status] of [['NotAllowedError', 'permission-denied'], ['SecurityError', 'permission-denied'], ['NotFoundError', 'error'], ['NotReadableError', 'error']]) {
+        let launches = 0;
+        const { camera } = cameraAdapter({ getUserMedia: async () => { throw { name }; },
+            launchCameraAsync: async () => { launches++; }, activation: { isActive: true } });
+        assert.equal((await camera.capturePhoto()).status, status);
+        assert.equal(camera.getCameraRequest(), null);
+        assert.equal(launches, 0);
+    }
+    let permissions = 0;
+    const { camera } = cameraAdapter({ secure: false, getUserMedia: () => { permissions++; } });
+    assert.equal((await camera.capturePhoto()).status, 'error');
+    assert.equal(permissions, 0);
+});
+
+test('camera cancellation during permission still releases late tracks and prevents launch', async () => {
+    let allow, launches = 0;
+    const log = [];
+    const { camera, events } = cameraAdapter({ activation: { isActive: true },
+        getUserMedia: () => new Promise(resolve => { allow = resolve; }),
+        launchCameraAsync: async () => { launches++; },
+    });
+    const pending = camera.capturePhoto();
+    camera.getCameraRequest().cancel();
+    allow(cameraStream(log));
+    await tick();
+    assert.equal((await pending).status, 'cancelled');
+    assert.deepEqual(log, ['stop-front', 'stop-back']);
+    assert.equal(launches, 0);
+    assert.equal(events.size, 0);
+});
+
+test('camera keeps the original picker photo and EXIF, clearing pending UI before review', async () => {
+    const photo = { uri: 'blob:original', file: new File([jpeg()], 'original.jpg', { type: 'image/jpeg' }) };
+    const { camera, events } = cameraAdapter({ activation: { isActive: true },
+        getUserMedia: async () => cameraStream(),
+        launchCameraAsync: async () => ({ canceled: false, assets: [photo] }),
+    });
+    const result = await camera.capturePhoto();
+    assert.equal(result.status, 'captured');
+    assert.equal(result.photo, photo);
+    assert.equal(result.photoCaptureTime.localDateTime, '2026-12-20T11:30:45');
+    assert.ok(Number.isFinite(Date.parse(result.captureReturnedAt)));
+    assert.equal(camera.getCameraRequest(), null);
+    assert.equal(events.size, 0);
+});
+
+test('camera can background for system capture; navigation cancels and late photos are released', async () => {
+    let returnPhoto;
+    const revoked = [];
+    const { camera, events } = cameraAdapter({ activation: { isActive: true },
+        getUserMedia: async () => cameraStream(),
+        launchCameraAsync: () => new Promise(resolve => { returnPhoto = resolve; }),
+        url: { revokeObjectURL(uri) { revoked.push(uri); } },
+    });
+    const pending = camera.capturePhoto();
+    await tick();
+    assert.equal(events.has('visibilitychange'), false);
+    assert.equal(camera.getCameraRequest().phase, 'opening');
+    events.get('popstate')();
+    returnPhoto({ canceled: false, assets: [{ uri: 'blob:late' }] });
+    await tick();
+    assert.equal((await pending).status, 'cancelled');
+    assert.deepEqual(revoked, ['blob:late']);
+    assert.equal(events.size, 0);
+});
+
+test('camera picker errors use recovery and permit a subsequent attempt', async () => {
+    const { camera } = cameraAdapter({ activation: { isActive: true },
+        getUserMedia: async () => cameraStream(),
+        launchCameraAsync: async () => { throw new Error('Unavailable'); },
+    });
+    assert.equal((await camera.capturePhoto()).status, 'error');
+    assert.equal(camera.getCameraRequest(), null);
+    assert.equal((await camera.capturePhoto()).status, 'error');
+});
+
+test('camera action is inline, preserves the gesture and has no modal or custom capture', async () => {
+    let opened = 0, cancelled = 0, pathname = '/photo-source';
+    const request = { id: 1, phase: 'ready', open() { opened++; }, cancel() { cancelled++; } };
+    const refs = [], effects = [];
+    let refIndex = 0, recoveryPhase = null, revealRecovery;
+    const jsx = (type, props) => ({ type, props });
+    const component = load('src/components/CameraCaptureHost.web.tsx', {
+        '@/services/camera.web': { getCameraRequest: () => request, getServerCameraRequest() {}, subscribeCameraRequest() {} },
+        '@/constants/theme': { ColorsApp: {} }, '@/styles/appNotice': { styles: {} },
+        'expo-router': { usePathname: () => pathname },
+        react: {
+            useState: () => [recoveryPhase, value => { recoveryPhase = value; }],
+            useSyncExternalStore: (_, get) => get(),
+            useRef(initial) { return refs[refIndex++] ??= { current: initial }; },
+            useEffect(callback) { effects.push(callback); },
+        },
+        'react/jsx-runtime': { jsx, jsxs: jsx },
+        'react-native': { ActivityIndicator: 'ActivityIndicator', Pressable: 'Pressable', Text: 'Text', View: 'View' },
+        'react-native-safe-area-context': { SafeAreaView: 'SafeAreaView' },
+    }, { queueMicrotask,
+        setTimeout(callback, delay) { assert.equal(delay, 20_000); revealRecovery = callback; return 1; },
+        clearTimeout() { revealRecovery = null; },
+    });
+    const host = component.CameraCaptureHost();
+    const tree = host.type(host.props);
+    assert.doesNotMatch(JSON.stringify(tree), /Modal|video|canvas|Vista previa/);
+    assert.equal(tree.props.children.props.children[0].props.onPress, request.open);
+    tree.props.children.props.children[0].props.onPress();
+    assert.equal(opened, 1);
+    effects[0]();
+    const cleanup = effects[1]();
+    cleanup(); effects[1](); // StrictMode no debe cancelar.
+    await tick();
+    assert.equal(cancelled, 0);
+    assert.equal(tree.props.children.props.children[1], false); // Sin cancelación durante el flujo normal.
+    request.phase = 'opening'; refIndex = 0; effects.length = 0;
+    assert.equal(host.type(host.props), null);
+    const clearRecovery = effects[2]();
+    revealRecovery();
+    refIndex = 0; effects.length = 0;
+    const recovery = host.type(host.props);
+    assert.equal(recovery.props.children.props.children[0], false); // No vuelve a ofrecer Abrir cámara.
+    assert.equal(recovery.props.children.props.children[1].props.onPress, request.cancel);
+    assert.equal(cancelled, 0); // El temporizador no cancela la operación.
+    clearRecovery();
+    request.phase = 'permission'; refIndex = 0; effects.length = 0;
+    assert.equal(host.type(host.props), null); // Sin mensaje ni indicador de permiso.
+    pathname = '/'; refIndex = 0; effects.length = 0;
+    host.type(host.props);
+    effects[0]();
+    assert.equal(cancelled, 1);
 });

@@ -9,6 +9,7 @@ import { usePreventRemove } from 'expo-router/react-navigation';
 import { SymbolView } from 'expo-symbols';
 import {
     ActivityIndicator,
+    Platform,
     Pressable,
     ScrollView,
     Text,
@@ -32,7 +33,7 @@ export default function PhotoSourceScreen() {
 
     const progressMessage = isLoading
         ? 'Obteniendo ubicación…'
-        : isCameraActive
+        : isCameraActive && Platform.OS !== 'web'
             ? 'Cámara en curso…'
             : isGalleryActive
                 ? 'Galería en curso…'
@@ -225,7 +226,7 @@ export default function PhotoSourceScreen() {
                     </View>
                 </View>
 
-                {isBusy && (
+                {(Platform.OS === 'web' ? isLoading || isGalleryActive : isBusy) && (
                     <View style={styles.progress}>
                         <ActivityIndicator color={ColorsApp.primary} />
 

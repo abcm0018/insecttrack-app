@@ -1,69 +1,60 @@
-import { captureFromUserGesture, getCameraRequest, getServerCameraRequest, subscribeCameraRequest } from '@/services/camera.web';
+import { ColorsApp } from '@/constants/theme';
+import { getCameraRequest, getServerCameraRequest, subscribeCameraRequest } from '@/services/camera.web';
 import { styles } from '@/styles/appNotice';
+import { usePathname } from 'expo-router';
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
-import { Modal, Pressable, ScrollView, Text, View } from 'react-native';
+import { Pressable, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
-function CapturePrompt({ request }: { request: NonNullable<ReturnType<typeof getCameraRequest>> }) {
-    const [busy, setBusy] = useState(false);
-    const [errorMessage, setErrorMessage] = useState<string | null>(null);
-    const opening = useRef(false);
+function CameraActions({ request }: { request: NonNullable<ReturnType<typeof getCameraRequest>> }) {
+    const pathname = usePathname();
+    const origin = useRef(pathname);
+    const mounted = useRef(false);
+    const { cancel } = request;
+    const [recoveryPhase, setRecoveryPhase] = useState<typeof request.phase | null>(null);
     useEffect(() => {
-        const cancel = () => request.finish({ status: 'cancelled' });
-        window.addEventListener('popstate', cancel);
-        window.addEventListener('pagehide', cancel);
+        if (pathname !== origin.current) cancel();
+    }, [pathname, cancel]);
+    useEffect(() => {
+        mounted.current = true;
         return () => {
-            window.removeEventListener('popstate', cancel);
-            window.removeEventListener('pagehide', cancel);
+            mounted.current = false;
+            // No cancelar por la repetición de efectos de StrictMode.
+            queueMicrotask(() => { if (!mounted.current) cancel(); });
         };
-    }, [request]);
+    }, [cancel]);
 
-    function openCamera() {
-        if (opening.current) return;
-        opening.current = true;
-        setBusy(true);
-        setErrorMessage(null);
-        // No AppNotice: su acción diferida puede perder la activación del usuario.
-        void captureFromUserGesture().then((result) => {
-            if (getCameraRequest() !== request) {
-                request.finish(result);
-                return;
-            }
-            if (result.status === 'error' || result.status === 'permission-denied') {
-                opening.current = false;
-                setBusy(false);
-                setErrorMessage('No se ha podido abrir la cámara. Revisa los permisos del navegador en el teléfono y pulsa Abrir cámara para reintentar.');
-            } else request.finish(result);
-        });
-    }
+    useEffect(() => {
+        if (request.phase === 'ready') return;
+        // Solo revela una salida manual si el navegador no entrega un resultado.
+        // No cancela ni altera la operación de cámara.
+        const timeout = setTimeout(() => setRecoveryPhase(request.phase), 20_000);
+        return () => clearTimeout(timeout);
+    }, [request.phase]);
+
+    const showRecovery = request.phase !== 'ready' && recoveryPhase === request.phase;
+    if (request.phase !== 'ready' && !showRecovery) return null;
 
     return (
-        <Modal visible transparent animationType="none" onRequestClose={() => request.finish({ status: 'cancelled' })}>
-            <SafeAreaView style={styles.backdrop}>
-                <ScrollView style={styles.scroll} contentContainerStyle={styles.content}>
-                    <View style={styles.card}>
-                        <Text style={styles.title} accessibilityRole="header">Hacer fotografía</Text>
-                        <Text style={styles.message}>
-                            La ubicación está preparada. Pulsa Abrir cámara para fotografiar el avistamiento.
-                            Si el navegador ofrece varias opciones, elige Cámara.
-                        </Text>
-                        {errorMessage && <Text style={styles.message} accessibilityLiveRegion="polite">{errorMessage}</Text>}
-                        <Pressable style={styles.primaryButton} accessibilityRole="button" disabled={busy}
-                            accessibilityState={{ disabled: busy, busy }} onPress={openCamera}>
-                            <Text style={styles.primaryButtonText}>{busy ? 'Cámara en curso…' : 'Abrir cámara'}</Text>
-                        </Pressable>
-                        <Pressable style={styles.secondaryButton} accessibilityRole="button"
-                            onPress={() => request.finish({ status: 'cancelled' })}>
-                            <Text style={styles.secondaryButtonText}>Cancelar</Text>
-                        </Pressable>
-                    </View>
-                </ScrollView>
-            </SafeAreaView>
-        </Modal>
+        <SafeAreaView edges={['bottom', 'left', 'right']} style={{ backgroundColor: ColorsApp.white }}>
+            <View style={{ width: '100%', maxWidth: 560, alignSelf: 'center', padding: 16, gap: 8 }}>
+                {request.phase === 'ready' && (
+                    <Pressable style={styles.primaryButton} accessibilityRole="button" onPress={request.open}
+                        accessibilityHint="Abre la cámara del teléfono con los permisos ya comprobados">
+                        <Text style={styles.primaryButtonText}>Abrir cámara</Text>
+                    </Pressable>
+                )}
+                {showRecovery && (
+                    <Pressable style={styles.secondaryButton} accessibilityRole="button" onPress={cancel}>
+                        <Text style={styles.secondaryButtonText}>Cancelar captura</Text>
+                    </Pressable>
+                )}
+            </View>
+        </SafeAreaView>
     );
 }
 
 export function CameraCaptureHost() {
     const request = useSyncExternalStore(subscribeCameraRequest, getCameraRequest, getServerCameraRequest);
-    return request ? <CapturePrompt key={request.id} request={request} /> : null;
+    return request ? <CameraActions key={request.id} request={request} /> : null;
 }

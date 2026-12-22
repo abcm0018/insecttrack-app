@@ -5,5 +5,5 @@ export const permissionActionLabel = (_label: string) => 'Reintentar';
 export const locationPermissionMessage = (reason: LocationProblem | undefined, _message: string) =>
     getWebLocationMessage({ ok: false, reason: reason ?? 'unavailable' });
 export const cameraPermissionMessage = (_message: string) => !globalThis.isSecureContext
-    ? 'Abre InsectTrack mediante HTTPS para obtener la ubicación necesaria antes de hacer la fotografía. La IP del ordenador por HTTP no permite ese acceso desde el móvil.'
-    : 'Pulsa Abrir cámara para utilizar el selector del navegador. La apertura y los permisos de cámara los gestiona el navegador junto con Android o iOS. Si se bloquea, revisa los permisos del navegador en el teléfono y vuelve a intentarlo.';
+    ? 'Abre InsectTrack mediante HTTPS para utilizar la cámara y la ubicación desde el móvil.'
+    : 'No se ha podido acceder a la cámara. Permite el acceso a la cámara para este sitio en los ajustes del navegador y comprueba los permisos del navegador en el teléfono. Cierra otras aplicaciones que estén utilizando la cámara y vuelve a intentarlo.';

@@ -11,7 +11,7 @@ import { Image } from 'expo-image';
 import { router, useFocusEffect } from 'expo-router';
 import { SymbolView } from 'expo-symbols';
 import { useCallback, useRef, useState } from 'react';
-import { ActivityIndicator, AppState, Pressable, ScrollView, Text, useWindowDimensions, View } from 'react-native';
+import { ActivityIndicator, AppState, Platform, Pressable, ScrollView, Text, useWindowDimensions, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 export const PhotoReviewScreen = () => {
@@ -312,7 +312,7 @@ export const PhotoReviewScreen = () => {
                                     }}
                                     onPress={handleRetake}
                                 >
-                                    {isRetaking ? (
+                                    {isRetaking && (Platform.OS !== 'web' || isGalleryPhoto) ? (
                                         <ActivityIndicator color={ColorsApp.primary} />
                                     ) : (
                                         <SymbolView
@@ -331,7 +331,7 @@ export const PhotoReviewScreen = () => {
                                         { isRetaking
                                             ? isGalleryPhoto
                                                 ? 'Galería en curso…'
-                                                : 'Cámara en curso…'
+                                                : Platform.OS === 'web' ? 'Repetir fotografía' : 'Cámara en curso…'
                                             : isGalleryPhoto
                                                 ? 'Cambiar fotografía'
                                                 : 'Repetir fotografía'
