@@ -18,6 +18,7 @@ const species = [
   { name: 'Avispa oriental', scientific: 'Vespa orientalis', image: oriental, text: 'Cuerpo predominantemente rojizo, con marcas amarillas en la cara y el abdomen' },
   { name: 'Avispa asiática', scientific: 'Vespa velutina', image: require('../../assets/images/species/vespa-velutina.jpg'), text: 'Tórax mucho más oscuro y una banda anaranjada destacada hacia el extremo del abdomen' },
   { name: 'Avispón europeo', scientific: 'Vespa crabro', image: require('../../assets/images/species/vespa-crabro.jpg'), text: 'Coloración marrón rojiza, con marcas negras y abdomen ampliamente amarillo hasta su extremo'},
+  { name: 'Avispa germánica', scientific: 'Vespula germanica', image: require('../../assets/images/species/vespula-germanica.jpg'), text: 'Cuerpo amarillo y negro, con pequeñas manchas negras características en el abdomen' },
   { name: 'Avispón bicolor', scientific: 'Vespa bicolor', image: require('../../assets/images/species/vespa-bicolor.jpg'), text: 'Cuerpo predominantemente amarillo, con una mancha negra destacada en el tórax' },
   { name: 'Avispa mamut', scientific: 'Megascolia maculata', image: require('../../assets/images/species/megascolia-maculata.jpg'), text: 'Gran tamaño, cuerpo oscuro con manchas amarillas destacadas en el abdomen y antenas negras'},
 ];
@@ -30,6 +31,8 @@ const sources = [
   { label: 'Vespa orientalis · Charles J. Sharp · CC BY-SA 4.0 · Original en Wikimedia Commons', url: 'https://commons.wikimedia.org/wiki/File:Oriental_hornet_(Vespa_orientalis).jpg'},
   { label: 'Vespa velutina · Eastolany · CC BY-SA 4.0 · Original en Wikimedia Commons', url: 'https://commons.wikimedia.org/wiki/File:Asian_Hornet.jpg'},
   { label: 'Vespa crabro · Luis Fernández García · CC BY-SA 4.0 · Original en Wikimedia Commons', url: 'https://commons.wikimedia.org/wiki/File:Vespa_crabro_20210911a.jpg'},
+  { label: 'Vespula germanica · Bernie Kohl · Dominio público · Original en Wikimedia Commons', url: 'https://commons.wikimedia.org/wiki/File:AD2009Sep09_Vespula_germanica_01.jpg'},
+  { label: 'Naturblick · Retrato de Vespula germanica', url: 'https://naturblick.museumfuernaturkunde.berlin/species/portrait/642?lang=en'},
   { label: 'Vespa bicolor · Charles Lam · CC BY-SA 2.0 · Original en Wikimedia Commons', url: 'https://commons.wikimedia.org/wiki/File:Vespa_bicolor.jpg'},
   { label: 'Megascolia maculata · Fabcillo · CC BY-SA 4.0 · Original en Wikimedia Commons', url: 'https://commons.wikimedia.org/wiki/File:240616_Megascolia_maculata.jpg'},
   { label: 'Licencia de las fotografías de V. orientalis, V. velutina, V. crabro y M. maculata y sus recortes · CC BY-SA 4.0', url: 'https://creativecommons.org/licenses/by-sa/4.0/'},
@@ -222,6 +225,12 @@ export default function AboutSpeciesScreen() {
                     de las imágenes y las condiciones de sus licencias
                     en los créditos fotográficos del proyecto.
                     No se implica respaldo de los autores a esta aplicación.
+                  </Text>
+
+                  <Text style={styles.note}>
+                    Fotografía de Vespula germanica: Bernie Kohl, dominio
+                    público. La descripción de sus rasgos se basa en el retrato
+                    de Naturblick del Museum für Naturkunde Berlin.
                   </Text>
 
                   {sources.map((source) => (

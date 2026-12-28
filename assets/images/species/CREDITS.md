@@ -19,4 +19,6 @@ La fotografía de Vespa bicolor se distribuye bajo CC BY-SA 2.0: https://creativ
 
 - `megascolia-maculata.jpg`: Fabcillo, "240616 Megascolia maculata.jpg". Fuente: https://commons.wikimedia.org/wiki/File:240616_Megascolia_maculata.jpg . Licencia CC BY-SA 4.0: https://creativecommons.org/licenses/by-sa/4.0/ . Archivo incorporado de 810 × 1080 píxeles. La comparativa muestra un encuadre central cuadrado.
 
+- `vespula-germanica.jpg`: Bernie Kohl, "AD2009Sep09 Vespula germanica 01.jpg". Fuente: https://commons.wikimedia.org/wiki/File:AD2009Sep09_Vespula_germanica_01.jpg . Dominio público. Copia incorporada de 960 × 643 píxeles, sin recorte. Fuente científica sobre la especie: https://naturblick.museumfuernaturkunde.berlin/species/portrait/642?lang=en .
+
 En la comparativa, las fotografías se muestran sin deformación mediante un encuadre central cuadrado que puede ocultar parte de sus bordes. Este recorte de visualización no modifica los archivos guardados. Las dimensiones de las copias incorporadas se indican en cada entrada; no se ha comprobado la ausencia de otros retoques en las tres fotografías nuevas. Cada imagen conserva la licencia indicada y cualquier adaptación debe respetar sus condiciones de atribución y compartir igual. No se implica respaldo de los autores a esta aplicación.
