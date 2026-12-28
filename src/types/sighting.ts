@@ -1,17 +1,35 @@
 import type { ImagePickerAsset } from "expo-image-picker";
 import type { LocationObject } from "expo-location";
+import { SightingLocation } from "./location";
+import { PhotoCaptureTime } from "./photoCaptureTime";
 import { SightingSubmissionResult } from "./sightingApi";
+import { SightingTime } from "./sightingTime";
+import type { PhotoLocationProposal } from "./photoLocationProposal";
 
 export type SightingType = 'adult' | 'nest';
+export type PhotoSource = 'camera' | 'gallery';
 
 export type SightingDraft = {
-    location: LocationObject;
+    photoSource: PhotoSource;
+    location: SightingLocation | null;
     photo: ImagePickerAsset;
-    captureReturnedAt: string,
     photoAccepted: boolean,
     sightingType?: SightingType;
     observations?: string;
-}
+} & (
+  | {
+      photoSource: 'camera';
+      captureReturnedAt: string,
+      photoCaptureTime: PhotoCaptureTime;
+  }
+  | {
+      photoSource: 'gallery';
+      captureReturnedAt: null;
+      photoCaptureTime: PhotoCaptureTime;
+      sightingTime: SightingTime;
+      photoLocationProposal?: PhotoLocationProposal | null;
+  }
+)
 
 export type SightingContextValue = {
     draft: SightingDraft | null;
@@ -20,7 +38,7 @@ export type SightingContextValue = {
     clearDraft: () => void;
     savePendingLocation: (location: LocationObject) => void;
     clearPendingLocation: () => void;
-    getSubmissionKey: (fingerprint: string) => string;
+    getSubmissionIdentity: (fingerprint: string) => {key: string, createdAt: string};
     submissionConfirmed: boolean;
     confirmSubmission: () => void;
     submissionResult: SightingSubmissionResult | null;
@@ -28,12 +46,19 @@ export type SightingContextValue = {
     clearSubmissionResult: () => void;
 }
 
-export type ValidatedSightingDraft = SightingDraft & {
-  photoAccepted: true;
-  sightingType: SightingType;
-}
+export type ValidatedSightingDraft = (
+    | (Extract<SightingDraft, { photoSource: 'camera' }> & {
+        location: Extract<SightingLocation, { source: 'gps' }>;
+    })
+    | (Extract<SightingDraft, { photoSource: 'gallery' }> & {
+        location: Extract<SightingLocation, { source: 'manual' }>;
+    })
+) & {
+    photoAccepted: true;
+    sightingType: SightingType;
+};
 
-export type SightingValidationResult = 
+export type SightingValidationResult =
   | {
       ok: true;
       draft: ValidatedSightingDraft;

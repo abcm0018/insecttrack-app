@@ -5,20 +5,29 @@ import { styles } from '@/styles/howToCollaborate';
 import { styles as home } from '@/styles/init';
 import { router } from 'expo-router';
 import { SymbolView } from 'expo-symbols';
-import { useState, type ComponentProps } from 'react';
+import { useState, type ComponentProps, type ReactNode } from 'react';
 import { ActivityIndicator, Pressable, ScrollView, Text, View, useWindowDimensions } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 type IconName = ComponentProps<typeof SymbolView>['name'];
-const steps: { title: string; text: string; icon: IconName }[] = [
-  { title: 'Detecta un posible avistamiento', text: 'Observa un posible individuo adulto o un nido, siempre desde una posición segura', icon: { ios: 'binoculars.fill', android: 'visibility', web: 'visibility' } },
-  { title: 'Inicia la comunicación', text: 'Pulsa el botón “Comunicar avistamiento” para comenzar', icon: { ios: 'iphone', android: 'smartphone', web: 'smartphone' } },
-  { title: 'Permite obtener tu ubicación', text: 'Cuando la aplicación lo solicite, permite acceder a la ubicación del dispositivo', icon: { ios: 'mappin.and.ellipse', android: 'location_on', web: 'location_on' } },
-  { title: 'Realiza una fotografía', text: 'Fotografía el insecto o el nido sin acercarte peligrosamente', icon: { ios: 'camera.fill', android: 'photo_camera', web: 'photo_camera' } },
-  { title: 'Revisa la imagen', text: 'Comprueba que la fotografía se ve correctamente y acéptala', icon: { ios: 'checkmark.rectangle', android: 'fact_check', web: 'fact_check' } },
-  { title: 'Selecciona el tipo', text: 'Indica si has observado un individuo adulto o un nido', icon: { ios: 'list.bullet', android: 'format_list_bulleted', web: 'format_list_bulleted' } },
-  { title: 'Añade observaciones (opcional)', text: 'Si lo deseas, puedes añadir información que consideres útil', icon: { ios: 'square.and.pencil', android: 'edit_note', web: 'edit_note' } },
-  { title: 'Envía la información', text: 'Pulsa el botón de envío para completar la comunicación del posible avistamiento', icon: { ios: 'paperplane.fill', android: 'send', web: 'send' } },
+const steps: { title: string; text: ReactNode }[] = [
+  { title: 'Detecta un posible avistamiento', text: 'Observa un posible individuo adulto o un nido, siempre desde una posición segura.' },
+  { title: 'Inicia la comunicación', text: 'Pulsa el botón «Comunicar avistamiento» para comenzar.' },
+  { title: 'Elige el origen de la fotografía', text: 'Selecciona «Hacer fotografía» o «Elegir de la galería».' },
+  {
+    title: 'Captura o selecciona una fotografía',
+    text: <>
+      <Text style={{ fontWeight: shared.cardTitle.fontWeight }}>Cámara:</Text>{' realiza una fotografía desde una posición segura.\n\n'}
+      <Text style={{ fontWeight: shared.cardTitle.fontWeight }}>Galería:</Text>{' selecciona la fotografía del avistamiento guardada en tu dispositivo.\n\n'}
+      {'Concede los permisos que solicite la aplicación.'}
+    </>,
+  },
+  { title: 'Revisa la imagen', text: 'Comprueba que la fotografía se ve correctamente y acéptala.' },
+  { title: 'Determina la ubicación', text: 'Si utilizas la cámara, se obtiene la ubicación del dispositivo antes de la captura. Si utilizas la galería, indica y confirma en el mapa el lugar donde ocurrió el avistamiento.' },
+  { title: 'Selecciona el tipo', text: 'Indica si has observado un individuo adulto o un nido.' },
+  { title: 'Indica cuándo ocurrió', text: 'Si utilizas la galería, confirma la fecha de la fotografía, si está disponible, indica otra fecha o señala que no la recuerdas. La hora es opcional.' },
+  { title: 'Añade observaciones (opcional)', text: 'Si lo deseas, puedes añadir información que consideres útil.' },
+  { title: 'Envía la información', text: 'Pulsa el botón de envío para completar la comunicación del posible avistamiento.' },
 ];
 
 function Icon({ name, color = ColorsApp.primary }: { name: IconName; color?: string }) {
@@ -55,7 +64,7 @@ export default function HowToCollaborateScreen({ onReportPress, isBusy = false, 
               </View>
               <View style={styles.copy}>
                 <Text accessibilityRole="header" style={shared.heading}>Tu colaboración es importante</Text>
-                <Text style={shared.body}>Puedes comunicar un posible avistamiento sin necesidad de crear una cuenta</Text>
+                <Text style={shared.body}>Puedes comunicar un posible avistamiento sin necesidad de crear una cuenta, realizando una fotografía en el momento o utilizando una imagen guardada en la galería de tu dispositivo.</Text>
               </View>
             </View>
             <View style={styles.guideHeading}>
@@ -66,7 +75,7 @@ export default function HowToCollaborateScreen({ onReportPress, isBusy = false, 
               <View key={step.title} style={[shared.section, rows && shared.row]}>
                 <View style={[styles.stepMarkers, rows && styles.verticalMarkers]}>
                   <View style={styles.numberCircle}>
-                    <Text accessibilityLabel={`Paso ${index + 1} de 8`} style={styles.number}>{index + 1}</Text>
+                    <Text accessibilityLabel={`Paso ${index + 1} de ${steps.length}`} style={styles.number}>{index + 1}</Text>
                   </View>
                 </View>
                 <View style={styles.copy}>

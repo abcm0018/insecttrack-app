@@ -1,3 +1,4 @@
+import { canOpenNativeSettings, cameraPermissionMessage, locationPermissionMessage, permissionActionLabel } from '@/services/permissionRecovery';
 import { AppNotice } from '@/components/AppNotice';
 import { LOCATION_PROBLEM_MESSAGES } from '@/constants/location';
 import { ColorsApp } from '@/constants/theme';
@@ -68,8 +69,13 @@ export default function CameraScreen() {
     const waitingForSettings = useRef(false);
     const leftForSettings = useRef(false);
 
+    const draftGpsLocation =
+    draft?.location?.source === 'gps'
+        ? draft.location.measurement
+        : null;
+
     const location = isRetake
-        ? draft?.location
+        ? draftGpsLocation
         : pendingLocation;
 
     const hasLocation = location != null;
@@ -124,11 +130,11 @@ export default function CameraScreen() {
             }
 
             if (!locationResult.ok) {
-                setLocationProblem(
+                setLocationProblem(locationPermissionMessage(locationResult.reason,
                     locationResult.reason === 'invalid-coordinates'
                         ? 'No hemos obtenido una ubicación reciente y suficientemente precisa. Comprueba que tienes activada la ubicación precisa y vuelve a intentarlo.'
                         : LOCATION_PROBLEM_MESSAGES[locationResult.reason]
-                );
+                ));
                 setNoticeVisible(true);
                 return;
             }
@@ -159,9 +165,14 @@ export default function CameraScreen() {
 
                     saveDraft({
                         ...(isRetake && draft ? draft : {}),
-                        location: captureLocation,
+                        photoSource: 'camera',
+                        location: {
+                            source: 'gps',
+                            measurement: captureLocation,
+                        },
                         photo: result.photo,
                         captureReturnedAt: result.captureReturnedAt,
+                        photoCaptureTime: result.photoCaptureTime,
                         photoAccepted: false,
                     });
 
@@ -327,7 +338,7 @@ export default function CameraScreen() {
             handleBack();
         } else if (locationProblem) {
             void handleCapture();
-        } else if (permissionBlocked) {
+        } else if (permissionBlocked && canOpenNativeSettings) {
             setSettingsFailed(false);
             setNoticeVisible(true);
         } else {
@@ -336,7 +347,7 @@ export default function CameraScreen() {
     }
 
     function handleNoticeAction(){
-        if(hasLocation && !locationProblem && permissionBlocked){
+        if(hasLocation && !locationProblem && permissionBlocked && canOpenNativeSettings){
             void handleOpenSettings();
             return;
         }
@@ -348,7 +359,7 @@ export default function CameraScreen() {
         : locationProblem
             ? 'Reintentar'
             : permissionBlocked
-                ? 'Abrir ajustes de la app'
+                ? permissionActionLabel('Abrir ajustes de la app')
                 : permission.status === 'permission-denied'
                     ? 'Solicitar permiso'
                     : permission.status === 'granted'
@@ -360,12 +371,12 @@ export default function CameraScreen() {
         : locationProblem
             ? locationProblem
             : permissionBlocked
-                ? 'Permite el acceso a la cámara en los ajustes de esta aplicación y vuelve aquí para continuar.'
+                ? cameraPermissionMessage('Permite el acceso a la cámara en los ajustes de esta aplicación y vuelve aquí para continuar.')
                 : permission.status === 'permission-denied'
                     ? 'Necesitamos tu permiso para abrir la cámara.'
                     : permission.status === 'granted'
-                        ? 'El acceso a la cámara está permitido. Ya puedes continuar.'
-                        : 'No hemos podido abrir o utilizar la cámara. Puedes volver a intentarlo.';
+                        ? cameraPermissionMessage('El acceso a la cámara está permitido. Ya puedes continuar.')
+                        : cameraPermissionMessage('No hemos podido abrir o utilizar la cámara. Puedes volver a intentarlo.');
 
     return (
         <SafeAreaView style={styles.safeArea}>
@@ -490,7 +501,7 @@ export default function CameraScreen() {
                 }
                 message={
                     settingsFailed
-                        ? 'Abre los ajustes del dispositivo, busca esta aplicación y permite el acceso a la cámara. Después vuelve a intentarlo.'
+                        ? cameraPermissionMessage('Abre los ajustes del dispositivo, busca esta aplicación y permite el acceso a la cámara. Después vuelve a intentarlo.')
                         : message
                 }
                 onClose={() => setNoticeVisible(false)}

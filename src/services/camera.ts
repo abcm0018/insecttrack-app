@@ -1,6 +1,7 @@
 import * as ImagePicker from 'expo-image-picker';
 
 import type { CameraPermissionResult, CameraResult } from '@/types/camera';
+import { extractPhotoCaptureTime } from './extractPhotoCaptureTime';
 
 export async function checkCameraPermission():
     Promise<CameraPermissionResult> {
@@ -42,9 +43,11 @@ export async function capturePhoto(): Promise<CameraResult> {
         }
 
         const result = await ImagePicker.launchCameraAsync({
+            cameraType: ImagePicker.CameraType.back,
             mediaTypes: ['images'],
             allowsEditing: false,
             quality: 1,
+            exif: true,
         });
 
         const captureReturnedAt = new Date().toISOString();
@@ -63,10 +66,20 @@ export async function capturePhoto(): Promise<CameraResult> {
             };
         }
 
+        const photoCaptureTime = extractPhotoCaptureTime(photo.exif);
+
+        if (__DEV__) {
+            console.log(
+                '[Cámara] Fecha de captura candidata',
+                photoCaptureTime
+            );
+        }
+
         return {
             status: 'captured',
             photo,
             captureReturnedAt,
+            photoCaptureTime,
         };
     } catch (error) {
         console.warn('Error al abrir o utilizar la cámara:', error);

@@ -16,6 +16,7 @@ export const styles = StyleSheet.create({
 
   header: {
     alignItems: 'center',
+    paddingHorizontal: 20,
   },
 
   logoPlaceholder: {
@@ -25,7 +26,7 @@ export const styles = StyleSheet.create({
     backgroundColor: ColorsApp.white,
     justifyContent: 'center',
     alignItems: 'center',
-    marginBottom: 16,
+    marginBottom: 12,
   },
 
   logoText: {
@@ -33,18 +34,26 @@ export const styles = StyleSheet.create({
   },
 
   title: {
-    fontSize: 28,
+    fontSize: 26,
     fontWeight: '700',
     color: ColorsApp.white,
     textAlign: 'center',
-    marginBottom: 8,
+    marginBottom: 4,
   },
 
   subtitle: {
-    fontSize: 18,
+    fontSize: 17,
     color: ColorsApp.white,
     textAlign: 'center',
-    lineHeight: 24,
+    lineHeight: 22,
+    marginBottom: 4,
+  },
+
+  tagline: {
+    fontSize: 15,
+    lineHeight: 20,
+    color: ColorsApp.white,
+    textAlign: 'center',
   },
 
   actions: {

@@ -31,6 +31,9 @@ export const styles = StyleSheet.create({
         alignSelf: 'center',
         marginBottom: 20,
     },
+    infoCircle: {
+        backgroundColor: ColorsApp.primaryLight,
+    },
     warningCircle: {
         backgroundColor: '#FFF3D6',
     },
