@@ -16,15 +16,16 @@ export type ManualCoordinates =
 
 type Props = {
     initialCoordinates: ManualCoordinates | null;
-    onSelect: (coordinates: ManualCoordinates) => void;
+    onSelect: (coordinates: ManualCoordinates, userInitiated: boolean) => void;
     onReadyChange: (ready: boolean) => void;
+    restoreLocationRef: { current: ((coordinates: ManualCoordinates) => void) | null };
 };
 
-export function SightingLocationMap({ initialCoordinates, onSelect, onReadyChange }: Props) {
+export function SightingLocationMap({ initialCoordinates, onSelect, onReadyChange, restoreLocationRef }: Props) {
     const containerRef = useRef<HTMLDivElement>(null);
     const selectionRef = useRef(initialCoordinates);
     const retryTilesRef = useRef<(() => void) | null>(null);
-    const locateRef = useRef<((automatic: boolean) => Promise<void>) | null>(null);
+    const locateRef = useRef<((automatic: boolean, fitMarkers?: boolean, requestPermission?: boolean) => Promise<void>) | null>(null);
     const [locating, setLocating] = useState(false);
     const [locationProblem, setLocationProblem] = useState<Extract<WebLocationResult, { ok: false }> | null>(null);
     const [noticeVisible, setNoticeVisible] = useState(false);
@@ -44,7 +45,8 @@ export function SightingLocationMap({ initialCoordinates, onSelect, onReadyChang
         let batchFailed = false;
         let userInteracted = selectionRef.current !== null;
         let locatingInProgress = false;
-        let referenceMarker: import('leaflet').CircleMarker | undefined;
+        let referenceMarker: Marker | undefined;
+        let referenceCoordinates: [number, number] | null = null;
         onReadyChange(false);
         setMapInitialized(false);
         setStatus('loading');
@@ -64,14 +66,14 @@ export function SightingLocationMap({ initialCoordinates, onSelect, onReadyChang
             map = instance;
             const markInteraction = () => { userInteracted = true; };
             instance.on('dragstart zoomstart', markInteraction);
-            locateRef.current = async (automatic) => {
+            locateRef.current = async (automatic, fitMarkers = false, requestPermission = !automatic) => {
                 if (locatingInProgress || disposed) return;
                 locatingInProgress = true;
                 setLocating(true);
                 setLocationProblem(null);
                 setNoticeVisible(false);
                 try {
-                    const result = await obtainLocation({ requestPermission: !automatic });
+                    const result = await obtainLocation({ requestPermission });
                     if (disposed) return;
                     if (!result.ok) {
                         setLocationProblem(result);
@@ -79,20 +81,41 @@ export function SightingLocationMap({ initialCoordinates, onSelect, onReadyChang
                         return;
                     }
                     const { latitude, longitude } = result.location.coords;
-                    if (referenceMarker) referenceMarker.setLatLng([latitude, longitude]);
-                    else referenceMarker = L.circleMarker([latitude, longitude], {
-                        radius: 8, color: ColorsApp.white, weight: 3,
-                        fillColor: 'blue', fillOpacity: 1, interactive: false,
-                    }).addTo(instance);
+                    referenceCoordinates = [latitude, longitude];
+                    const hasNearbySelection = selectionRef.current !== null &&
+                        instance.distance([selectionRef.current.latitude, selectionRef.current.longitude], referenceCoordinates) < 40;
+                    if (referenceMarker) {
+                        referenceMarker.setLatLng(referenceCoordinates);
+                        referenceMarker.setIcon(referenceIcon(hasNearbySelection));
+                    } else {
+                        referenceMarker = L.marker(referenceCoordinates, {
+                            icon: referenceIcon(hasNearbySelection), interactive: false,
+                            zIndexOffset: 500, title: 'Ubicación actual del dispositivo',
+                            alt: 'Ubicación actual del dispositivo',
+                        }).addTo(instance);
+                    }
                     // GPS solo orientativo: no llama a onSelect ni modifica el marcador verde.
-                    if (!automatic || !userInteracted) instance.setView([latitude, longitude], 15);
+                    if (!(automatic && userInteracted)) {
+                        if (fitMarkers) {
+                            if (selectionRef.current) {
+                                instance.fitBounds([
+                                    referenceCoordinates,
+                                    [selectionRef.current.latitude, selectionRef.current.longitude],
+                                ], { padding: [48, 48], maxZoom: 15 });
+                            } else {
+                                instance.setView(referenceCoordinates, 15);
+                            }
+                        } else if (!userInteracted) {
+                            instance.setView([latitude, longitude], 15);
+                        }
+                    }
                 } finally {
                     locatingInProgress = false;
                     if (!disposed) setLocating(false);
                 }
             };
             setMapInitialized(true);
-            if (!previous) void locateRef.current(true);
+            void locateRef.current(true, previous === null, true);
             L.control.zoom({
                 zoomInTitle: 'Acercar mapa',
                 zoomOutTitle: 'Alejar mapa',
@@ -119,14 +142,16 @@ export function SightingLocationMap({ initialCoordinates, onSelect, onReadyChang
             tiles.addTo(instance);
             retryTilesRef.current = () => tiles.redraw();
 
-            const icon = L.divIcon({
-                className: 'insecttrack-location-marker',
-                html: `<span style="background:${ColorsApp.primary};border:3px solid ${ColorsApp.white}"></span>`,
-                iconSize: [44, 44],
-                iconAnchor: [22, 22],
-            });
+            function pinIcon(color: string, offsetX = 0) {
+                return L.divIcon({
+                    className: 'insecttrack-location-pin',
+                    html: `<span class="insecttrack-location-pin-shape" style="--pin-color:${color}"></span>`,
+                iconSize: [30, 38], iconAnchor: [15 + offsetX, 36],
+                });
+            }
+            const referenceIcon = (separated: boolean) => pinIcon('#1976D2', separated ? -13 : 0);
 
-            function select(latitude: number, longitude: number) {
+            function select(latitude: number, longitude: number, userInitiated = true) {
                 const point = L.latLng(latitude, longitude).wrap();
                 if (!Number.isFinite(point.lat) || !Number.isFinite(point.lng) ||
                     Math.abs(point.lat) > 90 || Math.abs(point.lng) > 180) return;
@@ -134,11 +159,13 @@ export function SightingLocationMap({ initialCoordinates, onSelect, onReadyChang
                 userInteracted = true;
                 const coordinates = { latitude: point.lat, longitude: point.lng };
                 selectionRef.current = coordinates;
+                const nearby = referenceCoordinates !== null && instance.distance(point, referenceCoordinates) < 40;
+                if (referenceMarker) referenceMarker.setIcon(referenceIcon(nearby));
                 if (marker) {
                     marker.setLatLng(point);
                 } else {
                     marker = L.marker(point, {
-                        icon,
+                        icon: pinIcon(ColorsApp.primary, nearby ? 13 : 0),
                         draggable: true,
                         autoPan: true,
                         title: 'Lugar del avistamiento. Arrastra para modificarlo.',
@@ -149,11 +176,19 @@ export function SightingLocationMap({ initialCoordinates, onSelect, onReadyChang
                         select(position.lat, position.lng);
                     });
                 }
-                onSelect(coordinates);
+                if (__DEV__) console.log('[MAP] Marcador web', { action: userInitiated ? 'modified' : 'initialized', coordinates });
+                onSelect(coordinates, userInitiated);
             }
 
-            // Restaurar una selección confirmada no selecciona el centro inicial.
-            if (previous) select(previous.latitude, previous.longitude);
+            restoreLocationRef.current = (coordinates) => {
+                if (!Number.isFinite(coordinates.latitude) || Math.abs(coordinates.latitude) > 90 ||
+                    !Number.isFinite(coordinates.longitude) || Math.abs(coordinates.longitude) > 180) return;
+                select(coordinates.latitude, coordinates.longitude, false);
+                instance.setView([coordinates.latitude, coordinates.longitude], 15);
+            };
+
+            // Solo una selección guardada o propuesta EXIF crea el marcador inicial.
+            if (previous) select(previous.latitude, previous.longitude, false);
             instance.on('click', (event) => select(event.latlng.lat, event.latlng.lng));
             const handleKeyDown = (event: KeyboardEvent) => {
                 if (event.key !== 'Enter' || event.target !== container) return;
@@ -175,13 +210,14 @@ export function SightingLocationMap({ initialCoordinates, onSelect, onReadyChang
 
         return () => {
             disposed = true;
+            restoreLocationRef.current = null;
             retryTilesRef.current = null;
             locateRef.current = null;
             observer?.disconnect();
             removeKeyboardListener?.();
             map?.remove();
         };
-    }, [attempt, onReadyChange, onSelect]);
+    }, [attempt, onReadyChange, onSelect, restoreLocationRef]);
 
     return (
         <div className="insecttrack-location-map-shell">
@@ -196,14 +232,14 @@ export function SightingLocationMap({ initialCoordinates, onSelect, onReadyChang
                 style={[styles.recenterButton, { zIndex: 1000 }, (!mapInitialized || locating) && styles.disabled]}
                 accessibilityRole="button" accessibilityLabel="Centrar mapa en mi ubicación actual"
                 accessibilityState={{ disabled: !mapInitialized || locating, busy: locating }} disabled={!mapInitialized || locating}
-                onPress={() => { void locateRef.current?.(false); }}
+                onPress={() => { void locateRef.current?.(false, true); }}
             >
                 {locating ? <ActivityIndicator color={ColorsApp.primary} /> :
                     <SymbolView name={{ web: 'my_location' }} size={26} tintColor={ColorsApp.primary} />}
             </Pressable>
             <View style={[styles.mapLegend, { zIndex: 1000 }]} pointerEvents="none">
-                <View style={styles.legendItem}><View style={[styles.legendDot, styles.legendGpsDot]} /><Text style={styles.legendText}>Tu GPS</Text></View>
-                <View style={styles.legendItem}><View style={[styles.legendDot, styles.legendSightingDot]} /><Text style={styles.legendText}>Avistamiento</Text></View>
+                <View style={styles.legendItem}><div className="insecttrack-pin-legend insecttrack-pin-legend-gps" /><Text style={styles.legendText}>Tu GPS</Text></View>
+                <View style={styles.legendItem}><div className="insecttrack-pin-legend insecttrack-pin-legend-sighting" /><Text style={styles.legendText}>Avistamiento</Text></View>
             </View>
             <AppNotice
                 visible={noticeVisible && locationProblem !== null}
@@ -216,7 +252,7 @@ export function SightingLocationMap({ initialCoordinates, onSelect, onReadyChang
                 onClose={() => setNoticeVisible(false)}
                 primaryAction={locationProblem && !['insecure-context', 'unsupported'].includes(locationProblem.webReason ?? '')
                     ? { label: locationProblem.canAskAgain ? 'Solicitar permiso' : 'Reintentar',
-                        onPress: () => { void locateRef.current?.(false); } }
+                        onPress: () => { void locateRef.current?.(false, true); } }
                     : undefined}
             />
             {status !== 'ready' && (

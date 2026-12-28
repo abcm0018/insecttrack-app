@@ -115,6 +115,10 @@ export function useReportSighting() {
             switch (result.status) {
                 case 'selected':
                     clearDraft();
+                    if (__DEV__) console.log('[DRAFT] Propuesta EXIF de nueva fotografía', {
+                        action: result.photoLocationProposal ? 'stored' : 'cleared',
+                        coordinates: result.photoLocationProposal?.coords ?? null,
+                    });
 
                     saveDraft({
                         photoSource: 'gallery',
@@ -122,6 +126,7 @@ export function useReportSighting() {
                         photo: result.photo,
                         captureReturnedAt: null,
                         photoCaptureTime: result.photoCaptureTime,
+                        photoLocationProposal: result.photoLocationProposal,
                         sightingTime: {
                             status: 'pending',
                         },

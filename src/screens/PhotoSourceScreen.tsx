@@ -219,7 +219,9 @@ export default function PhotoSourceScreen() {
                         <View style={styles.helpButton}>
                             <HelpButton
                                 title="Elegir fotografía"
-                                message="Selecciona una fotografía e indica el lugar donde fue realizada. Si la imagen no contiene información sobre la fecha y la hora, introdúcelas si las recuerdas. Asegúrate de que los datos corresponden al avistamiento real."
+                                message={Platform.OS === 'web'
+                                    ? 'Activa la ubicación y selecciona una fotografía. Si contiene información del lugar, la fecha y la hora, podremos recuperarla automáticamente.\n\nEn móviles, utiliza la opción “Explorar”, si está disponible, para seleccionar la fotografía original.\n\nComprueba los datos del avistamiento y corrígelos o complétalos manualmente si es necesario.\n\nActiva las etiquetas de ubicación de tu cámara para facilitar futuros registros.'
+                                    : 'Activa la ubicación y selecciona una fotografía. Si contiene información del lugar, la fecha y la hora, podremos recuperarla automáticamente. Comprueba que los datos corresponden al avistamiento y corrígelos si es necesario. Si no están disponibles, podrás indicarlos manualmente.\n\nActiva las etiquetas de ubicación de tu cámara para facilitar futuros registros.'}
                                 disabled={isBusy}
                             />
                         </View>

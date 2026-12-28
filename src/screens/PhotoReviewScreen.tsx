@@ -84,6 +84,10 @@ export const PhotoReviewScreen = () => {
 
                 switch (galleryResult.status) {
                     case 'selected':
+                        if (__DEV__) console.log('[DRAFT] Propuesta EXIF al cambiar fotografía', {
+                            action: galleryResult.photoLocationProposal ? 'replaced' : 'cleared',
+                            coordinates: galleryResult.photoLocationProposal?.coords ?? null,
+                        });
                         setIsImageLoaded(false);
                         setHasImageError(false);
                         setPhotoRevision((previous) => previous + 1);
@@ -95,6 +99,7 @@ export const PhotoReviewScreen = () => {
                             location: null,
                             captureReturnedAt: null,
                             photoCaptureTime: galleryResult.photoCaptureTime,
+                            photoLocationProposal: galleryResult.photoLocationProposal,
                             sightingTime: {
                                 status: 'pending',
                             },
@@ -231,6 +236,7 @@ export const PhotoReviewScreen = () => {
                     text: 'Descartar',
                     style: 'destructive',
                     onPress: () => {
+                        if (__DEV__ && draft?.photoSource === 'gallery') console.log('[DRAFT] Propuesta EXIF eliminada al descartar');
                         clearDraft();
                         router.replace(ROUTES.home);
                     },

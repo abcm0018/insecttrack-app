@@ -6,6 +6,7 @@ import { obtainLocation } from '@/services/location';
 import { useSighting } from '@/hooks/useSighting';
 import { ROUTES } from '@/navigation/routes';
 import { styles } from '@/services/sightingLocation';
+import { initialGalleryLocation, hasValidGalleryCoordinates as hasValidCoordinates, type GallerySelectionOrigin } from '@/services/galleryLocationSelection';
 
 import type { LocationResult, SightingLocation } from '@/types/location';
 import { router, useFocusEffect } from 'expo-router';
@@ -26,23 +27,9 @@ const INITIAL_REGION = {
     longitudeDelta: 12,
 };
 
-function hasValidCoordinates(
-    coordinates: Coordinates | null
-): coordinates is Coordinates {
-    return (
-        coordinates !== null &&
-        Number.isFinite(coordinates.latitude) &&
-        Number.isFinite(coordinates.longitude) &&
-        coordinates.latitude >= -90 &&
-        coordinates.latitude <= 90 &&
-        coordinates.longitude >= -180 &&
-        coordinates.longitude <= 180
-    );
-}
-
 export default function SightingLocationScreen() {
     const { draft, saveDraft } = useSighting();
-    const [isMapReady, setIsMapReady] = useState(false);
+    const [readyMapKey, setReadyMapKey] = useState<string | null>(null);
 
     const mapRef = useRef<MapView | null>(null);
     const [isLocating, setIsLocating] = useState(false);
@@ -55,28 +42,19 @@ export default function SightingLocationScreen() {
     const [noticeVisible, setNoticeVisible] = useState(false);
     const [settingsOpenFailed, setSettingsOpenFailed] = useState(false);
 
+    const initialSelection = initialGalleryLocation(draft);
+    const initialLatitude = initialSelection.coordinates?.latitude ?? null;
+    const initialLongitude = initialSelection.coordinates?.longitude ?? null;
+    const initialOrigin = initialSelection.origin;
+    const photoUri = draft?.photo.uri;
+    const mapKey = `${photoUri}:${initialLatitude}:${initialLongitude}`;
+    const isMapReady = readyMapKey === mapKey;
+    const selectionOrigin = useRef<GallerySelectionOrigin>(initialOrigin);
     const [selectedCoordinates, setSelectedCoordinates] =
-        useState<Coordinates | null>(() => {
-            if (
-                draft?.photoSource === 'gallery' &&
-                draft.location?.source === 'manual' &&
-                hasValidCoordinates(draft.location.coords)
-            ) {
-                return { ...draft.location.coords };
-            }
-
-            return null;
-        });
-
-    const [initialRegion] = useState(() =>
-        selectedCoordinates
-            ? {
-                ...selectedCoordinates,
-                latitudeDelta: 0.02,
-                longitudeDelta: 0.02,
-            }
-            : INITIAL_REGION
-    );
+        useState<Coordinates | null>(() => initialSelection.coordinates);
+    const initialRegion = initialSelection.coordinates
+        ? { ...initialSelection.coordinates, latitudeDelta: 0.02, longitudeDelta: 0.02 }
+        : INITIAL_REGION;
 
     const canUseMap =
         draft?.photoSource === 'gallery' &&
@@ -86,6 +64,14 @@ export default function SightingLocationScreen() {
         canUseMap &&
         isMapReady &&
         hasValidCoordinates(selectedCoordinates);
+    const originalExifCoordinates = draft?.photoSource === 'gallery' &&
+        draft.photoLocationProposal?.source === 'exif' &&
+        draft.photoLocationProposal.status === 'pending-confirmation' &&
+        hasValidCoordinates(draft.photoLocationProposal.coords)
+        ? draft.photoLocationProposal.coords : null;
+    const canRestoreOriginal = originalExifCoordinates !== null && selectedCoordinates !== null &&
+        (selectedCoordinates.latitude !== originalExifCoordinates.latitude ||
+            selectedCoordinates.longitude !== originalExifCoordinates.longitude);
 
     const screenFocused = useRef(false);
     const focusGeneration = useRef(0);
@@ -99,7 +85,17 @@ export default function SightingLocationScreen() {
     const mapTouchPendingRef = useRef(false);
 
     useFocusEffect(useCallback(() => {
+        if (!photoUri) return;
         screenFocused.current = true;
+        const initial = initialLatitude !== null && initialLongitude !== null
+            ? { latitude: initialLatitude, longitude: initialLongitude } : null;
+        setSelectedCoordinates(initial);
+        selectionOrigin.current = initialOrigin;
+        userInteractedRef.current = initial !== null;
+        mapTouchPendingRef.current = false;
+        mapRef.current?.animateToRegion(initial
+            ? { ...initial, latitudeDelta: 0.02, longitudeDelta: 0.02 } : INITIAL_REGION, 0);
+        if (__DEV__) console.log('[MAP] Inicialización móvil', { origin: initialOrigin, coordinates: initial });
         setNoticeVisible(false);
         setIsLocating(requestInProgress.current);
 
@@ -110,7 +106,7 @@ export default function SightingLocationScreen() {
             leftForSettings.current = false;
             foregroundAction.current = null;
         };
-    }, []));
+    }, [photoUri, initialLatitude, initialLongitude, initialOrigin]));
 
     function handleBack() {
         if (router.canGoBack()) {
@@ -168,16 +164,37 @@ export default function SightingLocationScreen() {
                     setNoticeVisible(false);
                     setReferenceCoordinates(coordinates);
 
-                    // Nunca selecciona un avistamiento ni desplaza una vista explorada.
-                    if (automatic && userInteractedRef.current) {
+                    mapTouchPendingRef.current = false;
+                    if (automatic) {
+                        // Nunca desplaza una vista explorada ni una selección EXIF.
+                        if (!userInteractedRef.current) {
+                            mapRef.current?.animateToRegion({
+                                ...coordinates,
+                                latitudeDelta: 0.01,
+                                longitudeDelta: 0.01,
+                            }, 500);
+                        }
                         return;
                     }
-                    mapTouchPendingRef.current = false;
-                    mapRef.current?.animateToRegion({
-                        ...coordinates,
-                        latitudeDelta: 0.01,
-                        longitudeDelta: 0.01,
-                    }, 500);
+
+                    if (selectedCoordinates) {
+                        const longitudeDelta = ((selectedCoordinates.longitude - longitude + 540) % 360) - 180;
+                        const latitudeSpan = Math.abs(selectedCoordinates.latitude - latitude);
+                        const longitudeSpan = Math.abs(longitudeDelta);
+                        const centerLongitude = ((longitude + longitudeDelta / 2 + 540) % 360) - 180;
+                        mapRef.current?.animateToRegion({
+                            latitude: (latitude + selectedCoordinates.latitude) / 2,
+                            longitude: centerLongitude,
+                            latitudeDelta: Math.max(0.01, latitudeSpan * 1.4),
+                            longitudeDelta: Math.max(0.01, longitudeSpan * 1.4),
+                        }, 500);
+                    } else {
+                        mapRef.current?.animateToRegion({
+                            ...coordinates,
+                            latitudeDelta: 0.01,
+                            longitudeDelta: 0.01,
+                        }, 500);
+                    }
                 };
 
                 if (AppState.currentState === 'active') {
@@ -192,7 +209,7 @@ export default function SightingLocationScreen() {
                 }
             }
         },
-        [canUseMap, isMapReady]
+        [canUseMap, isMapReady, selectedCoordinates]
     );
 
     const checkSettingsReturn = useCallback(() => {
@@ -317,7 +334,23 @@ export default function SightingLocationScreen() {
         }
 
         userInteractedRef.current = true;
+        selectionOrigin.current = selectionOrigin.current.startsWith('exif') ? 'exif-adjusted' : 'manual';
         setSelectedCoordinates({ ...coordinates });
+        if (__DEV__) console.log('[MAP] Marcador móvil modificado', { origin: selectionOrigin.current, coordinates });
+    }
+
+    function handleRestoreOriginal() {
+        if (!canRestoreOriginal || !originalExifCoordinates) return;
+        selectionOrigin.current = 'exif';
+        userInteractedRef.current = true;
+        mapTouchPendingRef.current = false;
+        const restoredCoordinates = { ...originalExifCoordinates };
+        setSelectedCoordinates(restoredCoordinates);
+        mapRef.current?.animateToRegion({
+            ...restoredCoordinates,
+            latitudeDelta: 0.02,
+            longitudeDelta: 0.02,
+        }, 500);
     }
 
     function handleConfirm() {
@@ -330,6 +363,10 @@ export default function SightingLocationScreen() {
             return;
         }
 
+        if (__DEV__) {
+            console.log('[LOCATION] Confirmación móvil', { origin: selectionOrigin.current, coordinates: selectedCoordinates });
+            console.log('[DRAFT] Propuesta EXIF conservada tras confirmar');
+        }
         saveDraft({
             ...draft,
             location: {
@@ -390,6 +427,7 @@ export default function SightingLocationScreen() {
 
                         <View style={styles.mapFrame}>
                             <MapView
+                                key={mapKey}
                                 ref={mapRef}
                                 style={styles.map}
                                 provider={PROVIDER_GOOGLE}
@@ -397,7 +435,7 @@ export default function SightingLocationScreen() {
                                 showsUserLocation={false}
                                 showsMyLocationButton={false}
                                 toolbarEnabled={false}
-                                onMapReady={() => setIsMapReady(true)}
+                                onMapReady={() => setReadyMapKey(mapKey)}
                                 onTouchStart={() => {
                                     userInteractedRef.current = true;
                                     mapTouchPendingRef.current = true;
@@ -532,6 +570,26 @@ export default function SightingLocationScreen() {
                                 Ubicación seleccionada
                             </Text>
                         </View>
+                        {canRestoreOriginal && (
+                            <Pressable
+                                style={styles.restoreLocationLink}
+                                accessibilityRole="button"
+                                accessibilityLabel="Restaurar ubicación original"
+                                onPress={handleRestoreOriginal}
+                            >
+                                <SymbolView
+                                    name={{
+                                        ios: 'arrow.uturn.backward',
+                                        android: 'undo',
+                                        web: 'undo',
+                                    }}
+                                    size={16}
+                                    tintColor={ColorsApp.primary}
+                                    accessible={false}
+                                />
+                                <Text style={styles.restoreLocationLinkText}>Restaurar ubicación original</Text>
+                            </Pressable>
+                        )}
                     </>
                 )}
             </ScrollView>

@@ -12,7 +12,7 @@ function load(relativePath, imports = {}, globals = {}) {
     }).outputText;
     const module = { exports: {} };
     vm.runInNewContext(code, {
-        module, exports: module.exports, Uint8Array, ArrayBuffer, setTimeout, clearTimeout,
+        module, exports: module.exports, __DEV__: false, Uint8Array, ArrayBuffer, setTimeout, clearTimeout,
         require(name) {
             if (Object.hasOwn(imports, name)) return imports[name];
             throw new Error(`Unexpected dependency: ${name}`);
@@ -22,8 +22,9 @@ function load(relativePath, imports = {}, globals = {}) {
     return module.exports;
 }
 const time = load('src/services/extractPhotoCaptureTime.ts');
+const photoLocation = load('src/services/extractPhotoLocation.ts');
 const reader = load('src/services/readPhotoCaptureTime.web.ts', {
-    exifr: require('exifr'), './extractPhotoCaptureTime': time,
+    exifr: require('exifr'), './extractPhotoCaptureTime': time, './extractPhotoLocation': photoLocation,
 });
 const validation = load('src/services/photoLocationValidation.ts');
 const plain = (value) => JSON.parse(JSON.stringify(value));
@@ -207,14 +208,17 @@ test('native alert and recovery adapters preserve the original implementation', 
 // Prueba del efecto real del componente con Leaflet/DOM simulados, sin GPS real.
 async function mountMap(initialCoordinates = null) {
     const effects = [], refs = [], selected = [], centers = [], requests = [], handlers = {};
+    const restoreLocationRef = { current: null };
+    let initialView;
     const container = { addEventListener() {}, removeEventListener() {} };
     const instance = {
         on(events, callback) { for (const event of events.split(' ')) handlers[event] = callback; return this; },
-        setView(point) { centers.push(point); }, invalidateSize() {}, remove() {},
+        setView(point) { centers.push(point); }, fitBounds(points, options) { centers.push({ points, options }); },
+        distance() { return 100000; }, invalidateSize() {}, remove() {},
     };
-    const layer = () => ({ on() { return this; }, addTo() { return this; }, redraw() {}, setLatLng() {} });
+    const layer = () => ({ on() { return this; }, addTo() { return this; }, redraw() {}, setLatLng() {}, setIcon() {} });
     const leaflet = {
-        map() { return instance; }, control: { zoom: layer }, tileLayer: layer,
+        map(container, options) { initialView = options.center; return instance; }, control: { zoom: layer }, tileLayer: layer,
         divIcon() {}, marker: layer, circleMarker: layer,
         latLng(lat, lng) { return { wrap() { return { lat, lng }; } }; },
     };
@@ -235,16 +239,16 @@ async function mountMap(initialCoordinates = null) {
         'react-native': { ActivityIndicator: 'ActivityIndicator', Pressable: 'Pressable', Text: 'Text', View: 'View' },
         'leaflet/dist/leaflet.css': {}, './SightingLocationMap.web.css': {}, leaflet,
     }, { ResizeObserver: class { observe() {} disconnect() {} } });
-    component.SightingLocationMap({ initialCoordinates, onSelect: point => selected.push(point), onReadyChange() {} });
+    component.SightingLocationMap({ initialCoordinates, onSelect: point => selected.push(point), onReadyChange() {}, restoreLocationRef });
     refs[0].current = container;
     const cleanup = effects[0]();
     await new Promise(setImmediate);
-    return { selected, centers, requests, handlers, recenter: () => refs[3].current(false), cleanup };
+    return { selected, centers, requests, handlers, initialView, restoreLocationRef, recenter: () => refs[3].current(false, true), cleanup };
 }
 
 test('automatic and explicit GPS center Leaflet without selecting a sighting', async () => {
     const map = await mountMap();
-    assert.equal(map.requests[0].options.requestPermission, false);
+    assert.equal(map.requests[0].options.requestPermission, true);
     map.requests[0].resolve({ ok: true, location: position() });
     await new Promise(setImmediate);
     assert.deepEqual(plain(map.centers), [[37, -3]]);
@@ -259,11 +263,16 @@ test('automatic and explicit GPS center Leaflet without selecting a sighting', a
 
 test('saved selection and manual exploration are never overwritten by automatic GPS', async () => {
     const saved = await mountMap({ latitude: 40, longitude: -4 });
-    assert.equal(saved.requests.length, 0);
+    assert.equal(saved.requests.length, 1);
     assert.equal(saved.selected[0].latitude, 40);
-    const recenter = saved.recenter();
     saved.requests[0].resolve({ ok: true, location: position() });
+    await new Promise(setImmediate);
+    assert.equal(saved.centers.length, 0);
+    const recenter = saved.recenter();
+    saved.requests[1].resolve({ ok: true, location: position() });
     await recenter;
+    assert.equal(saved.centers.at(-1).options.maxZoom, 15);
+    assert.deepEqual(plain(saved.centers.at(-1).points), [[37, -3], [40, -4]]);
     assert.equal(saved.selected.length, 1);
     assert.equal(saved.selected[0].latitude, 40);
     saved.cleanup();
@@ -471,4 +480,233 @@ test('camera action is inline, preserves the gesture and has no modal or custom 
     host.type(host.props);
     effects[0]();
     assert.equal(cancelled, 1);
+});
+
+
+// IFD Exif y GPS reales: fechas ASCII y coordenadas RATIONAL, como en un JPEG de cámara.
+function galleryGpsJpeg(latitude = [37, 30, 0], longitude = [3, 15, 0], latRef = 'S', lonRef = 'W') {
+    const tiff = Buffer.alloc(197);
+    tiff.write('II'); tiff.writeUInt16LE(42, 2); tiff.writeUInt32LE(8, 4);
+    function entry(at, tag, type, count, value) {
+        tiff.writeUInt16LE(tag, at); tiff.writeUInt16LE(type, at + 2);
+        tiff.writeUInt32LE(count, at + 4); tiff.writeUInt32LE(value, at + 8);
+    }
+    tiff.writeUInt16LE(2, 8);
+    entry(10, 0x8769, 4, 1, 38); entry(22, 0x8825, 4, 1, 68);
+    tiff.writeUInt16LE(2, 38);
+    entry(40, 0x9003, 2, 20, 122); entry(52, 0x9011, 2, 7, 142);
+    tiff.write('2026:12:20 11:30:45\0', 122); tiff.write('+01:00\0', 142);
+    tiff.writeUInt16LE(4, 68);
+    entry(70, 1, 2, 2, latRef.charCodeAt(0)); entry(82, 2, 5, 3, 149);
+    entry(94, 3, 2, 2, lonRef.charCodeAt(0)); entry(106, 4, 5, 3, 173);
+    [latitude, longitude].forEach((values, axis) => values.forEach((value, i) => {
+        tiff.writeUInt32LE(Math.round(value * 1000), 149 + axis * 24 + i * 8);
+        tiff.writeUInt32LE(1000, 153 + axis * 24 + i * 8);
+    }));
+    const payload = Buffer.concat([Buffer.from('Exif\0\0'), tiff]);
+    const prefix = Buffer.from([0xff, 0xd8, 0xff, 0xe1, 0, 0]);
+    prefix.writeUInt16BE(payload.length + 2, 4);
+    return Buffer.concat([prefix, payload, Buffer.from([0xff, 0xd9])]);
+}
+
+test('gallery EXIF normalizes Expo decimal degrees and DMS with all hemispheres', () => {
+    for (const [latRef, latitude] of [['N', 37.5], ['S', -37.5]]) {
+        for (const [lonRef, longitude] of [['E', 3.25], ['W', -3.25]]) {
+            for (const [lat, lon] of [[37.5, 3.25], [[37, 30, 0], [3, 15, 0]], [latitude, longitude], ['37.5', '3.25']]) {
+                assert.deepEqual(plain(photoLocation.extractPhotoLocation({
+                    GPSLatitude: lat, GPSLatitudeRef: latRef, GPSLongitude: lon, GPSLongitudeRef: lonRef,
+                })), { status: 'pending-confirmation', source: 'exif', coords: { latitude, longitude } });
+            }
+        }
+    }
+    for (const [latitude, longitude] of [[0, 0], [90, 180], [-90, -180]]) {
+        assert.deepEqual(plain(photoLocation.extractPhotoLocation({ GPSLatitude: latitude, GPSLongitude: longitude }).coords), { latitude, longitude });
+    }
+});
+
+test('gallery EXIF rejects absent, incomplete, non-finite, contradictory and out-of-range GPS', () => {
+    const valid = { GPSLatitude: 37, GPSLatitudeRef: 'N', GPSLongitude: 3, GPSLongitudeRef: 'E' };
+    for (const value of [undefined, null, [], {}, { latitude: 37, longitude: 3 },
+        ...[undefined, null, '', ' ', '37oops', NaN, Infinity, true, 91, -91, [], [37, 60, 0], [37, 0, 60], [37, 0], [37, 0, undefined], [37, 0, 0, 0], [90, 0, 1]].map(GPSLatitude => ({ ...valid, GPSLatitude })),
+        ...[181, -181, Infinity, undefined].map(GPSLongitude => ({ ...valid, GPSLongitude })),
+        { ...valid, GPSLatitudeRef: 'E' }, { ...valid, GPSLongitudeRef: 'N' },
+        { ...valid, GPSLatitude: -37 }, { ...valid, GPSLongitude: -3 },
+        { ...valid, GPSLatitude: [37, 0, 0], GPSLatitudeRef: undefined },
+    ]) assert.equal(photoLocation.extractPhotoLocation(value), null);
+});
+
+test('gallery EXIF reads real GPS and original time from the same web file in one parse', async () => {
+    let parses = 0;
+    const metadataReader = load('src/services/readPhotoCaptureTime.web.ts', {
+        exifr: { parse(...args) { parses++; return require('exifr').parse(...args); } },
+        './extractPhotoCaptureTime': time, './extractPhotoLocation': photoLocation,
+    });
+    const file = new File([galleryGpsJpeg()], 'original.jpg', { type: 'image/jpeg', lastModified: 0 });
+    const metadata = await metadataReader.readGalleryPhotoMetadata(file);
+    assert.equal(parses, 1);
+    assert.deepEqual(plain(metadata.photoLocationProposal.coords), { latitude: -37.5, longitude: -3.25 });
+    assert.equal(metadata.photoCaptureTime.localDateTime, '2026-12-20T11:30:45');
+    assert.equal(metadata.photoCaptureTime.utcOffsetMinutes, 60);
+    const invalid = await metadataReader.readGalleryPhotoMetadata(galleryGpsJpeg([91, 0, 0]));
+    assert.equal(invalid.photoLocationProposal, null);
+    assert.equal(invalid.photoCaptureTime.localDateTime, '2026-12-20T11:30:45');
+    const noGps = await metadataReader.readGalleryPhotoMetadata(jpeg());
+    assert.equal(noGps.photoLocationProposal, null);
+    assert.equal(noGps.photoCaptureTime.status, 'candidate');
+    for (const missing of [undefined, new Blob(['corrupt'])]) {
+        const result = await metadataReader.readGalleryPhotoMetadata(missing);
+        assert.equal(result.photoLocationProposal, null);
+        assert.equal(result.photoCaptureTime.status, 'unknown');
+    }
+});
+
+test('gallery EXIF preserves date recovery if the GPS parser fails', async () => {
+    const metadataReader = load('src/services/readPhotoCaptureTime.web.ts', {
+        exifr: { parse(bytes, options) {
+            if (options.gps) throw new Error('Malformed GPS IFD');
+            return require('exifr').parse(bytes, options);
+        } }, './extractPhotoCaptureTime': time, './extractPhotoLocation': photoLocation,
+    });
+    const result = await metadataReader.readGalleryPhotoMetadata(jpeg());
+    assert.equal(result.photoLocationProposal, null);
+    assert.equal(result.photoCaptureTime.localDateTime, '2026-12-20T11:30:45');
+});
+
+test('gallery EXIF adapters return a proposal on mobile and web without changing capture time', async () => {
+    for (const platform of ['native', 'web']) {
+        const photo = { uri: 'photo:original', file: new File([galleryGpsJpeg()], 'photo.jpg'),
+            exif: { GPSLatitude: -37.5, GPSLatitudeRef: 'S', GPSLongitude: -3.25, GPSLongitudeRef: 'W',
+                DateTimeOriginal: '2026:12:20 11:30:45', OffsetTimeOriginal: '+01:00' } };
+        let response = { canceled: false, assets: [photo] };
+        const gallery = load(platform === 'web' ? 'src/services/gallery.web.ts' : 'src/services/gallery.ts', {
+            'expo-image-picker': { UIImagePickerPreferredAssetRepresentationMode: { Current: 'current' },
+                launchImageLibraryAsync(options) {
+                    if (platform === 'native') assert.equal(options.exif, true);
+                    return Promise.resolve(response);
+                } },
+            './extractPhotoCaptureTime': time, './extractPhotoLocation': photoLocation,
+            './readPhotoCaptureTime.web': reader,
+        }, { __DEV__: false });
+        const result = await gallery.selectGalleryPhoto();
+        assert.equal(result.status, 'selected');
+        assert.equal(result.photo, photo);
+        assert.deepEqual(plain(result.photoLocationProposal.coords), { latitude: -37.5, longitude: -3.25 });
+        assert.equal(result.photoCaptureTime.localDateTime, '2026-12-20T11:30:45');
+        response = { canceled: false, assets: [{ uri: 'photo:no-gps' }] };
+        assert.equal((await gallery.selectGalleryPhoto()).photoLocationProposal, null);
+        response = { canceled: true, assets: null };
+        assert.equal((await gallery.selectGalleryPhoto()).status, 'cancelled');
+    }
+});
+
+function galleryDraftHarness(initialDraft, result, globals = {}) {
+    let draft = initialDraft;
+    const selected = { selectGalleryPhoto: async () => result };
+    const jsx = (type, props) => ({ type, props });
+    const never = () => { throw new Error('Gallery must not request GPS or camera'); };
+    const imports = {
+        '@/hooks/useSighting': { useSighting: () => ({ draft, saveDraft(value) { draft = value; }, clearDraft() { draft = null; } }) },
+        '@/hooks/useLocationRequest': { useLocationRequest: () => ({ isLoading: false, requestLocation: never }) },
+        '@/services/gallery': selected, '@/services/camera': { capturePhoto: never },
+        '@/services/location': { obtainLocation: never, isValidPhotoLocation: never },
+        '@/navigation/routes': { ROUTES: { photoReview: '/review' } },
+        '@/services/appAlert': { AppAlert: { alert() {} } },
+        '@/services/permissionRecovery': { locationPermissionMessage() {} },
+        '@/constants/theme': { ColorsApp: {} }, '@/styles/checkFoto': { styles: { repeatButton: 'repeat' } },
+        'expo-router': { router: { push() {}, replace() {} }, useFocusEffect() {} },
+        'expo-image': { Image: 'Image' }, 'expo-symbols': { SymbolView: 'SymbolView' },
+        react: { useRef: current => ({ current }), useState: initial => [initial, () => {}], useCallback: callback => callback },
+        'react/jsx-runtime': { jsx, jsxs: jsx },
+        'react-native': { useWindowDimensions: () => ({ fontScale: 1 }), Platform: { OS: 'web' }, AppState: { currentState: 'active' },
+            ActivityIndicator: 'ActivityIndicator', Pressable: 'Pressable', ScrollView: 'ScrollView', Text: 'Text', View: 'View' },
+        'react-native-safe-area-context': { SafeAreaView: 'SafeAreaView' },
+    };
+    return {
+        get draft() { return draft; },
+        async select() {
+            const { useReportSighting: renderReportHook } = load('src/hooks/useReportSighting.ts', imports, globals);
+            await renderReportHook().handleGalleryPress();
+        },
+        async replace() {
+            const { PhotoReviewScreen } = load('src/screens/PhotoReviewScreen.tsx', imports, globals);
+            function find(node) {
+                if (!node || typeof node !== 'object') return null;
+                if (node.type === 'Pressable' && node.props.style?.[0] === 'repeat') return node;
+                return [node.props?.children].flat().map(find).find(Boolean);
+            }
+            await find(PhotoReviewScreen()).props.onPress();
+        },
+    };
+}
+
+test('gallery EXIF remains unconfirmed in the initial draft and is replaced or cleared with the photo', async () => {
+    const proposal = photoLocation.extractPhotoLocation({ GPSLatitude: 37, GPSLongitude: -3 });
+    const result = { status: 'selected', photo: { uri: 'photo:first' }, photoCaptureTime: { status: 'unknown' }, photoLocationProposal: proposal };
+    const initial = galleryDraftHarness(null, result);
+    await initial.select();
+    assert.equal(initial.draft.location, null);
+    assert.equal(initial.draft.photoLocationProposal, proposal);
+    assert.equal(initial.draft.photoLocationProposal.status, 'pending-confirmation');
+    for (const nextProposal of [null, photoLocation.extractPhotoLocation({ GPSLatitude: 40, GPSLongitude: -4 })]) {
+        const replacement = galleryDraftHarness(initial.draft, { ...result, photo: { uri: 'photo:next' }, photoLocationProposal: nextProposal });
+        await replacement.replace();
+        assert.equal(replacement.draft.photoLocationProposal, nextProposal);
+        assert.equal(replacement.draft.location, null);
+        assert.equal(replacement.draft.photo.uri, 'photo:next');
+    }
+    const cancelled = galleryDraftHarness(initial.draft, { status: 'cancelled' });
+    await cancelled.replace();
+    assert.equal(cancelled.draft, initial.draft);
+});
+
+
+test('EXIF map Leaflet centers and selects the proposal, then accepts manual changes', async () => {
+    const proposal = photoLocation.extractPhotoLocation({ GPSLatitude: 37.5, GPSLongitude: -3.25 });
+    const map = await mountMap(proposal.coords);
+    assert.deepEqual(plain(map.initialView), [37.5, -3.25]);
+    assert.deepEqual(plain(map.selected[0]), plain(proposal.coords));
+    assert.equal(map.requests.length, 1);
+    map.requests[0].resolve({ ok: true, location: position() });
+    await new Promise(setImmediate);
+    assert.equal(map.centers.length, 0);
+    map.handlers.click({ latlng: { lat: 41, lng: -5 } });
+    assert.deepEqual(plain(map.selected.at(-1)), { latitude: 41, longitude: -5 });
+    map.cleanup();
+});
+
+test('EXIF map restores the original green marker without moving the GPS reference', async () => {
+    const proposal = { latitude: 37.5, longitude: -3.25 };
+    const map = await mountMap(proposal);
+    map.requests[0].resolve({ ok: true, location: position() });
+    await new Promise(setImmediate);
+    const centersBeforeRestore = map.centers.length;
+    const restored = { latitude: 37.5, longitude: -3.25 };
+    map.restoreLocationRef.current(restored);
+    assert.deepEqual(plain(map.selected.at(-1)), restored);
+    assert.deepEqual(plain(map.centers.at(-1)), [-3.25, 37.5].reverse());
+    assert.equal(map.centers.length, centersBeforeRestore + 1);
+    map.cleanup();
+});
+
+test('gallery EXIF diagnostic logs are minimal, development-only and cover draft replacement', async () => {
+    for (const dev of [true, false]) {
+        const logs = [];
+        const globals = { __DEV__: dev, console: { log: (...args) => logs.push(args) } };
+        const extractor = load('src/services/extractPhotoLocation.ts', {}, globals);
+        const metadataReader = load('src/services/readPhotoCaptureTime.web.ts', {
+            exifr: require('exifr'), './extractPhotoCaptureTime': time, './extractPhotoLocation': extractor,
+        }, globals);
+        const metadata = await metadataReader.readGalleryPhotoMetadata(galleryGpsJpeg());
+        const result = { status: 'selected', photo: { uri: 'secret-photo-uri' }, ...metadata };
+        const first = galleryDraftHarness(null, result, globals);
+        await first.select();
+        const replacement = galleryDraftHarness(first.draft, { ...result, photoLocationProposal: null }, globals);
+        await replacement.replace();
+        if (!dev) { assert.deepEqual(logs, []); continue; }
+        for (const prefix of ['[EXIF]', '[EXIF][GPS]', '[EXIF][DATE]', '[DRAFT]']) {
+            assert.ok(logs.some(([tag]) => tag.startsWith(prefix)), prefix);
+        }
+        assert.doesNotMatch(JSON.stringify(logs), /secret-photo-uri|GPSLatitude|DateTimeOriginal/);
+        assert.ok(logs.some(([tag, value]) => tag.startsWith('[DRAFT]') && value.action === 'cleared'));
+    }
 });

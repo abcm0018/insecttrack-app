@@ -3,17 +3,12 @@ import { ColorsApp } from '@/constants/theme';
 import { useSighting } from '@/hooks/useSighting';
 import { ROUTES } from '@/navigation/routes';
 import { styles } from '@/services/sightingLocation';
+import { initialGalleryLocation, hasValidGalleryCoordinates as hasValidCoordinates, type GallerySelectionOrigin } from '@/services/galleryLocationSelection';
 import { router, useFocusEffect } from 'expo-router';
 import { SymbolView } from 'expo-symbols';
-import { useCallback, useState } from 'react';
+import { useCallback, useRef, useState } from 'react';
 import { Pressable, ScrollView, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-
-function hasValidCoordinates(coordinates: ManualCoordinates | null): coordinates is ManualCoordinates {
-    return coordinates !== null &&
-        Number.isFinite(coordinates.latitude) && Math.abs(coordinates.latitude) <= 90 &&
-        Number.isFinite(coordinates.longitude) && Math.abs(coordinates.longitude) <= 180;
-}
 
 export default function SightingLocationScreen() {
     const { draft, saveDraft } = useSighting();
@@ -21,26 +16,51 @@ export default function SightingLocationScreen() {
     const [isMapReady, setIsMapReady] = useState(false);
     const [selectedCoordinates, setSelectedCoordinates] = useState<ManualCoordinates | null>(null);
     const [initialCoordinates, setInitialCoordinates] = useState<ManualCoordinates | null>(null);
+    const restoreLocationRef = useRef<((coordinates: ManualCoordinates) => void) | null>(null);
     const canUseMap = draft?.photoSource === 'gallery' && draft.photoAccepted === true;
-    const savedLatitude = draft?.location?.source === 'manual' ? draft.location.coords.latitude : null;
-    const savedLongitude = draft?.location?.source === 'manual' ? draft.location.coords.longitude : null;
+    const initialSelection = initialGalleryLocation(draft);
+    const initialLatitude = initialSelection.coordinates?.latitude ?? null;
+    const initialLongitude = initialSelection.coordinates?.longitude ?? null;
+    const initialOrigin = initialSelection.origin;
+    const selectionOrigin = useRef<GallerySelectionOrigin>(initialOrigin);
+    const photoUri = draft?.photo.uri;
 
     useFocusEffect(useCallback(() => {
-        const saved = canUseMap && savedLatitude !== null && savedLongitude !== null
-            ? { latitude: savedLatitude, longitude: savedLongitude } : null;
-        const initial = hasValidCoordinates(saved) ? saved : null;
-        // Volver sin confirmar descarta la selección provisional, igual que cancelar.
+        if (!photoUri) return;
+        const initial = initialLatitude !== null && initialLongitude !== null
+            ? { latitude: initialLatitude, longitude: initialLongitude } : null;
+        selectionOrigin.current = initialOrigin;
         setInitialCoordinates(initial);
         setSelectedCoordinates(initial);
         setIsMapReady(false);
         setFocused(true);
+        if (__DEV__) console.log('[MAP] Inicialización web', { origin: initialOrigin, coordinates: initial });
         return () => setFocused(false);
-    }, [canUseMap, savedLatitude, savedLongitude]));
+    }, [photoUri, initialLatitude, initialLongitude, initialOrigin]));
 
     const canConfirm = canUseMap && isMapReady && hasValidCoordinates(selectedCoordinates);
-    const handleSelect = useCallback((coordinates: ManualCoordinates) => {
-        if (hasValidCoordinates(coordinates)) setSelectedCoordinates(coordinates);
+    const originalExifCoordinates = draft?.photoSource === 'gallery' &&
+        draft.photoLocationProposal?.source === 'exif' &&
+        draft.photoLocationProposal.status === 'pending-confirmation' &&
+        hasValidCoordinates(draft.photoLocationProposal.coords)
+        ? draft.photoLocationProposal.coords : null;
+    const canRestoreOriginal = originalExifCoordinates !== null && selectedCoordinates !== null &&
+        (selectedCoordinates.latitude !== originalExifCoordinates.latitude ||
+            selectedCoordinates.longitude !== originalExifCoordinates.longitude);
+    const handleSelect = useCallback((coordinates: ManualCoordinates, userInitiated: boolean) => {
+        if (!hasValidCoordinates(coordinates)) return;
+        if (userInitiated) {
+            selectionOrigin.current = selectionOrigin.current.startsWith('exif') ? 'exif-adjusted' : 'manual';
+        }
+        setSelectedCoordinates(coordinates);
     }, []);
+
+    function handleRestoreOriginal() {
+        if (!canRestoreOriginal || !originalExifCoordinates) return;
+        selectionOrigin.current = 'exif';
+        restoreLocationRef.current?.(originalExifCoordinates);
+        setSelectedCoordinates({ ...originalExifCoordinates });
+    }
 
     function handleBack() {
         if (router.canGoBack()) router.back();
@@ -50,6 +70,10 @@ export default function SightingLocationScreen() {
     function handleConfirm() {
         if (!isMapReady || draft?.photoSource !== 'gallery' ||
             !draft.photoAccepted || !hasValidCoordinates(selectedCoordinates)) return;
+        if (__DEV__) {
+            console.log('[LOCATION] Confirmación web', { origin: selectionOrigin.current, coordinates: selectedCoordinates });
+            console.log('[DRAFT] Propuesta EXIF conservada tras confirmar');
+        }
         saveDraft({
             ...draft,
             location: { source: 'manual', coords: { ...selectedCoordinates } },
@@ -82,9 +106,11 @@ export default function SightingLocationScreen() {
                         <View style={styles.mapFrame}>
                             {focused && (
                                 <SightingLocationMap
+                                    key={`${photoUri}:${initialCoordinates?.latitude}:${initialCoordinates?.longitude}`}
                                     initialCoordinates={initialCoordinates}
                                     onSelect={handleSelect}
                                     onReadyChange={setIsMapReady}
+                                    restoreLocationRef={restoreLocationRef}
                                 />
                             )}
                         </View>
@@ -93,6 +119,22 @@ export default function SightingLocationScreen() {
                                 ? 'Ubicación seleccionada'
                                 : 'Aún no has seleccionado una ubicación.'}
                         </Text>
+                        {canRestoreOriginal && (
+                            <Pressable
+                                style={styles.restoreLocationLink}
+                                accessibilityRole="button"
+                                accessibilityLabel="Restaurar ubicación original"
+                                onPress={handleRestoreOriginal}
+                            >
+                                <SymbolView
+                                    name={{ web: 'undo' }}
+                                    size={16}
+                                    tintColor={ColorsApp.primary}
+                                    accessible={false}
+                                />
+                                <Text style={styles.restoreLocationLinkText}>Restaurar ubicación original</Text>
+                            </Pressable>
+                        )}
                     </>
                 )}
             </ScrollView>

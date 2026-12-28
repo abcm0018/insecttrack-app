@@ -28,6 +28,18 @@ export const styles = StyleSheet.create({
         flexShrink: 1,
         color: ColorsApp.primary,
     },
+    restoreLocationLink: {
+        minHeight: 44,
+        flexDirection: 'row',
+        alignItems: 'center',
+        justifyContent: 'center',
+        gap: 6,
+    },
+    restoreLocationLinkText: {
+        color: ColorsApp.primary,
+        fontSize: 15,
+        textDecorationLine: 'underline',
+    },
     header: {
         flexDirection: 'row',
         alignItems: 'center',

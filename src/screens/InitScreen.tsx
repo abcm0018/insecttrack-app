@@ -10,7 +10,6 @@ import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 export default function InitScreen() {
-
     return (
             <View style={styles.container}>
                 <Image
@@ -32,8 +31,9 @@ export default function InitScreen() {
                                     accessible={false}
                                 />
                                 </View>
-                                <Text style={styles.title}>Avispa Oriental</Text>
-                                <Text style={styles.subtitle}>{'Ayuda a proteger \nnuestro entorno'}</Text>
+                                <Text style={styles.title}>InsectTrack</Text>
+                                <Text style={styles.subtitle}>Avispa oriental</Text>
+                                <Text style={styles.tagline}>Ayuda a proteger nuestro entorno</Text>
                             </View>
                             <View style={styles.actions}>
                                 <Pressable
@@ -117,4 +117,3 @@ export default function InitScreen() {
         </View>
     );
 }
-       

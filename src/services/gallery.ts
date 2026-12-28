@@ -2,6 +2,7 @@ import * as ImagePicker from "expo-image-picker";
 
 import { GalleryResult } from "@/types/gallery";
 import { extractPhotoCaptureTime } from "./extractPhotoCaptureTime";
+import { extractPhotoLocation } from "./extractPhotoLocation";
 
 export async function selectGalleryPhoto(): Promise<GalleryResult> {
     try {
@@ -29,8 +30,9 @@ export async function selectGalleryPhoto(): Promise<GalleryResult> {
         const photoCaptureTime = extractPhotoCaptureTime(photo.exif);
 
         if (__DEV__) {
+            console.log('[EXIF] Lectura móvil', { available: photo.exif != null });
             console.log(
-                '[Galería] Fecha de captura candidata',
+                '[EXIF][DATE] Fecha de galería móvil',
                 photoCaptureTime
             );
         }
@@ -39,6 +41,7 @@ export async function selectGalleryPhoto(): Promise<GalleryResult> {
             status: 'selected',
             photo,
             photoCaptureTime,
+            photoLocationProposal: extractPhotoLocation(photo.exif),
         };
     } catch (error) {
 

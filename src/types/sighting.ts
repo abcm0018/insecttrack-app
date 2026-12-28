@@ -4,6 +4,7 @@ import { SightingLocation } from "./location";
 import { PhotoCaptureTime } from "./photoCaptureTime";
 import { SightingSubmissionResult } from "./sightingApi";
 import { SightingTime } from "./sightingTime";
+import type { PhotoLocationProposal } from "./photoLocationProposal";
 
 export type SightingType = 'adult' | 'nest';
 export type PhotoSource = 'camera' | 'gallery';
@@ -26,6 +27,7 @@ export type SightingDraft = {
       captureReturnedAt: null;
       photoCaptureTime: PhotoCaptureTime;
       sightingTime: SightingTime;
+      photoLocationProposal?: PhotoLocationProposal | null;
   }
 )
 

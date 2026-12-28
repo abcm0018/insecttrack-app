@@ -1,6 +1,6 @@
 import * as ImagePicker from 'expo-image-picker';
 import type { GalleryResult } from '@/types/gallery';
-import { readPhotoCaptureTime } from './readPhotoCaptureTime.web';
+import { readGalleryPhotoMetadata } from './readPhotoCaptureTime.web';
 
 export async function selectGalleryPhoto(): Promise<GalleryResult> {
     try {
@@ -12,7 +12,7 @@ export async function selectGalleryPhoto(): Promise<GalleryResult> {
         if (result.canceled) return { status: 'cancelled' };
         const photo = result.assets[0];
         if (result.assets.length !== 1 || !photo?.uri?.trim()) return { status: 'error' };
-        return { status: 'selected', photo, photoCaptureTime: await readPhotoCaptureTime(photo.file) };
+        return { status: 'selected', photo, ...await readGalleryPhotoMetadata(photo.file) };
     } catch {
         return { status: 'error' };
     }
